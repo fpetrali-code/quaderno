@@ -195,3 +195,15 @@ export async function unshare(nbId, userId) {
   const { error } = await client().from('shares').delete().eq('nb', nbId).eq('user_id', userId);
   if (error) throw error;
 }
+
+// Pagine (immagini data:) a Claude tramite la funzione Supabase "claude": la chiave API resta sul server.
+export async function askClaude(azione, immagini, domanda = '') {
+  if (!configured()) throw new Error('serve la sync con Supabase');
+  if (!(await user())) throw new Error('accedi prima con il tuo account');
+  const { data, error } = await client().functions.invoke('claude', { body: { azione, immagini, domanda } });
+  if (error) {
+    const msg = await error.context?.json?.().then(j => j.error).catch(() => null);
+    throw new Error(msg || error.message);
+  }
+  return data;
+}

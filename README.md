@@ -70,6 +70,33 @@ Con il piano gratuito di GitHub il repository deve essere pubblico: si vede il c
 
 Ricarica i file modificati sul repository. I dispositivi prendono la nuova versione alla seconda apertura (la prima scarica l'aggiornamento in background).
 
+## Claude
+
+### Pulsante Claude nell'app
+
+Nell'editor, il pulsante con la stella chiede a Claude di riassumere la pagina, trascrivere la scrittura a mano, riassumere tutto il quaderno (prime 20 pagine) o rispondere a una domanda. La risposta si copia o diventa una pagina nuova.
+
+Usa l'API di Anthropic, a pagamento a consumo: circa 1-2 centesimi a pagina con Claude Opus 5.5. Per attivarla:
+
+1. Crea una chiave su https://platform.claude.com (Settings > API keys) e aggiungi credito.
+2. In Supabase: Edge Functions > Secrets > Add new secret, nome `ANTHROPIC_API_KEY`, valore la chiave.
+
+La chiave resta su Supabase, l'app non la vede. La funzione è in `supabase/functions/claude/index.ts` e risponde solo a chi ha fatto l'accesso.
+
+### Connettore per Claude Desktop e Claude Code
+
+Nella cartella `mcp` c'è un connettore che permette a Claude di elencare, leggere (anche la scrittura a mano, come immagine), cercare e creare quaderni con il tuo account. Rientra nell'abbonamento Claude, senza costi in più. Funziona sul computer dove lo installi.
+
+1. Una volta sola: `cd mcp`, `npm install`, poi `node login.mjs` con email e password di Quaderno (salva solo la sessione in `~/.quaderno`).
+2. Claude Code: `claude mcp add --scope user quaderno -- node C:/progetti/quaderno/mcp/server.mjs`
+3. Claude Desktop: Impostazioni > Sviluppatore > Modifica configurazione, e aggiungi:
+
+```json
+{ "mcpServers": { "quaderno": { "command": "node", "args": ["C:/progetti/quaderno/mcp/server.mjs"] } } }
+```
+
+Poi riavvia Claude Desktop. Esempi: "riassumi il quaderno Fisica", "cerca dove ho scritto preventivo", "crea un quaderno Riunione con questi punti".
+
 ## Limiti da sapere
 
 - Se modifichi la stessa pagina da due dispositivi nello stesso momento, resta l'ultima versione salvata. Pagine diverse dello stesso quaderno non danno problemi.
@@ -81,7 +108,8 @@ Ricarica i file modificati sul repository. I dispositivi prendono la nuova versi
 - Su iPad la registrazione si ferma se l'app va in background o lo schermo si blocca.
 - Quaderni condivisi: se tu e l'altra persona scrivete sulla stessa pagina nello stesso momento, resta l'ultima versione salvata.
 - Piano gratuito Supabase: 500 MB di database e 1 GB di file. I progetti gratuiti vanno in pausa dopo una settimana senza uso: si riattivano dalla dashboard, le note restano.
-- Non ci sono ancora: riconoscimento e ricerca della scrittura a mano, modelli creati da te (planner, calendari), carta scura, audio legato ai tratti scritti durante la registrazione.
+- La ricerca nella libreria e nel connettore non legge la scrittura a mano: per quella chiedi a Claude di leggere le pagine.
+- Non ci sono ancora: modelli creati da te (planner, calendari), carta scura, audio legato ai tratti scritti durante la registrazione.
 
 ## Per sviluppatori
 

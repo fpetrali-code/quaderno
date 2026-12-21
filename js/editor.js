@@ -932,3 +932,85 @@ async function saveRec(nbId, blob, ms) {
   await sync.queueUpload(nbId, fid, name);
   toast('Registrazione salvata negli allegati del quaderno');
 }
+
+// ---------- Claude ----------
+
+// La pagina com'è a schermo (carta o PDF, tratti, testi, foto) in JPEG per Claude.
+async function pageImage(p) {
+  const c = document.createElement('canvas'), q = Math.min(1.6, 1400 / Math.max(p.w, p.h)), ctx = c.getContext('2d');
+  sizeCanvas(c, p, q);
+  ctx.setTransform(q, 0, 0, q, 0, 0);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, p.w, p.h);
+  if (p.bg !== 'pdf') drawPaper(ctx, p);
+  else {
+    const key = p.pf || '';
+    if (!docs.get(key)) await loadDoc(key);
+    const doc = docs.get(key);
+    if (doc) { await renderPdfPage(doc, p.pp, ctx, q).promise; ctx.setTransform(q, 0, 0, q, 0, 0); }
+  }
+  await Promise.all(p.items.filter(it => it.t === 'img').map(it => new Promise(res => {
+    const im = image(it.src, res);
+    if (im) res();
+    else setTimeout(res, 3000);
+  })));
+  drawItems(ctx, p.items, () => {});
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
+let claudeText = '';
+async function claude(azione, which) {
+  const list = which === 'all' ? pages.slice(0, 20) : [pages[currentIdx()]].filter(Boolean);
+  if (!list.length) return;
+  let domanda = '';
+  if (azione === 'domanda') {
+    domanda = prompt('Cosa vuoi chiedere a Claude su questa pagina?') || '';
+    if (!domanda.trim()) return;
+  }
+  const dlg = $('#dlg-claude'), out = $('#claude-out');
+  out.textContent = 'Claude sta leggendo…';
+  $('#claude-actions').hidden = true;
+  dlg.showModal();
+  try {
+    const imgs = [];
+    for (const p of list) imgs.push(await pageImage(p));
+    const r = await sync.askClaude(azione, imgs, domanda);
+    claudeText = r.testo || '';
+    out.textContent = claudeText + (r.troncato ? '\n\n(risposta interrotta perché troppo lunga)' : '');
+    $('#claude-actions').hidden = !claudeText;
+  } catch (err) {
+    out.textContent = 'Non è stato possibile chiedere a Claude: ' + err.message;
+  }
+  if (which === 'all' && pages.length > 20) out.textContent += '\n\n(Claude ha letto solo le prime 20 pagine)';
+}
+
+// Il testo di Claude come pagine nuove dopo quella corrente, una casella di testo per pagina.
+async function addTextPages(text) {
+  const ref = pages[currentIdx()], base = ref && ref.bg !== 'pdf' ? ref : null;
+  const w = base?.w || A4[0], h = base?.h || A4[1], s = 13, x = 48, y = 56, tw = w - 2 * x, per = Math.floor((h - y - 50) / (s * 1.25));
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = `${s}px ${FONT}`;
+  const lines = wrapText(text, tw, t => ctx.measureText(t).width);
+  const at = ref ? nb.pages.indexOf(ref.id) + 1 : nb.pages.length, added = [];
+  for (let i = 0; i < lines.length; i += per) {
+    const p = { ...newPage('blank', base), pc: base?.pc || '', holes: !!base?.holes,
+      items: [{ i: uid(), t: 'text', x, y, w: tw, h: s * 1.25, s, c: st.colors.text, v: lines.slice(i, i + per).join('\n') }] };
+    added.push(p.id);
+    await savePage(p);
+  }
+  nb.pages.splice(at, 0, ...added);
+  await saveNb();
+  pages = await loadPages();
+  build(true);
+  scrollToPage(added[0]);
+  toast(added.length > 1 ? `Aggiunte ${added.length} pagine` : 'Aggiunta una pagina');
+}
+
+$('#ed-claude').onclick = e => menu(e.currentTarget, [
+  ['Riassumi questa pagina', () => claude('riassunto')],
+  ['Trascrivi la scrittura a mano', () => claude('trascrizione')],
+  ['Riassumi tutto il quaderno', () => claude('riassunto', 'all')],
+  ['Fai una domanda su questa pagina…', () => claude('domanda')],
+]);
+$('#claude-copy').onclick = () => navigator.clipboard.writeText(claudeText).then(() => toast('Copiato'), () => toast('Copia non riuscita'));
+$('#claude-page').onclick = () => { $('#dlg-claude').close(); addTextPages(claudeText); };

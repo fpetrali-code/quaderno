@@ -161,3 +161,5 @@ legend { font-size: 14px; color: var(--muted); margin-bottom: 6px; }
 #rec-bar button { min-height: 32px; padding: 0 12px; border-radius: 999px; }
 .rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #ef4444; animation: blink 1.2s infinite; }
 @keyframes blink { 50% { opacity: .3; } }
+#claude-out { white-space: pre-wrap; max-height: 55vh; overflow-y: auto; font-size: 15px; line-height: 1.45; margin: 8px 0 4px; }
+#claude-actions { display: contents; }
