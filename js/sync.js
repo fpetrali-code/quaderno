@@ -37,7 +37,9 @@ export async function signIn(email, password) {
 }
 
 export async function signUp(email, password) {
-  const { data, error } = await client().auth.signUp({ email, password });
+  // Senza emailRedirectTo Supabase usa il Referer, che il browser riduce al solo dominio (404 su GitHub Pages).
+  const emailRedirectTo = new URL('.', location.href).href;
+  const { data, error } = await client().auth.signUp({ email, password, options: { emailRedirectTo } });
   if (error) throw error;
   if (data.session) { await db.put('meta', '', 'lastPull'); schedule(0); }
   return !!data.session; // false = serve conferma via email
