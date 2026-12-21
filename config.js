@@ -2,6 +2,6 @@
 // per progetto: la protezione dei dati la fanno le regole RLS in supabase/schema.sql.
 // Lasciali vuoti per usare l'app solo in locale, senza sync.
 export const CONFIG = {
-  supabaseUrl: '',
-  supabaseKey: '',
+  supabaseUrl: 'https://astcyhfgkmvpgmiikxsw.supabase.co',
+  supabaseKey: 'sb_publishable_9tU68V9RU1Zn9i023oj4sg_y06Q8XjM',
 };
