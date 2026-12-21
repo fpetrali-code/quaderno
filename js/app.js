@@ -11,8 +11,8 @@ let folder = '', me = null; // me = id dell'utente collegato
 const SHARED = 'Condivisi con me';
 const theirs = n => !!(n.owner && me && n.owner !== me);
 const folderOf = n => (theirs(n) ? SHARED : n.folder || '');
-const COVERS = ['#1e3a5f', '#7c2d12', '#14532d', '#4c1d95', '#831843', '#134e4a', '#713f12', '#334155'];
-const cover = id => COVERS[parseInt(id.slice(0, 2), 16) % COVERS.length];
+const COVERS = ['#0040dd', '#248a3d', '#3634a3', '#c93400', '#d30f45', '#8944ab', '#008299', '#6c6c70'];
+const cover = id => COVERS[Math.abs([...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0)) % COVERS.length];
 
 async function route() {
   const m = location.hash.match(/^#\/nb\/([\w-]+)/);

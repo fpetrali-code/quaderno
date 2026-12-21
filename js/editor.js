@@ -10,13 +10,13 @@ import { imageData, imagePages, toPdf } from './importers.js';
 import { $, esc, menu, toast, deliverFile, safeName, paperPicker } from './ui.js';
 
 const MAX_PX = 6e6; // pixel massimi per canvas: Safari su iPad ha un tetto alla memoria totale dei canvas
-const COLORS = ['#1f2937', '#2563eb', '#dc2626', '#16a34a', '#ea580c', '#7c3aed', '#facc15', '#22d3ee'];
+const COLORS = ['#000000', '#007aff', '#ff3b30', '#34c759', '#ff9500', '#af52de', '#ffcc00', '#5ac8fa'];
 const FONT = '-apple-system, "Segoe UI", Roboto, sans-serif';
 
 const st = Object.assign(
   {
     tool: 'pen', shape: 'line', textSize: 16, finger: false,
-    colors: { pen: '#1f2937', hl: '#facc15', shape: '#1f2937', text: '#1f2937' },
+    colors: { pen: '#000000', hl: '#ffcc00', shape: '#000000', text: '#000000' },
     widths: { pen: 2, hl: 14, shape: 2, eraser: 12 },
   },
   JSON.parse(localStorage.getItem('quaderno.tools') || '{}'),
@@ -400,7 +400,7 @@ function drawLive() {
       ctx.globalAlpha = 1;
     } else if (act.kind === 'lasso') {
       ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = '#2563eb';
+      ctx.strokeStyle = '#007aff';
       ctx.lineWidth = 1.2 / K();
       ctx.beginPath();
       act.poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
