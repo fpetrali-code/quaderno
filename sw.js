@@ -1,9 +1,9 @@
 // Service worker: tiene in cache l'app per usarla offline. Risponde dalla cache e intanto
 // aggiorna la copia dalla rete, quindi una nuova versione si vede alla riapertura successiva.
-const CACHE = 'quaderno-v1';
+const CACHE = 'quaderno-v2';
 const SHELL = [
   './', 'index.html', 'style.css', 'config.js', 'manifest.webmanifest',
-  'js/app.js', 'js/editor.js', 'js/ink.js', 'js/db.js', 'js/sync.js', 'js/pdfdoc.js', 'js/ui.js',
+  'js/app.js', 'js/editor.js', 'js/ink.js', 'js/db.js', 'js/sync.js', 'js/pdfdoc.js', 'js/ui.js', 'js/importers.js',
   'vendor/supabase.js', 'vendor/perfect-freehand.mjs', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/pdf-lib.esm.min.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];

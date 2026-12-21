@@ -136,3 +136,21 @@ legend { font-size: 14px; color: var(--muted); margin-bottom: 6px; }
   position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60;
   padding: 10px 16px; border-radius: 10px; background: #111827; color: #fff; font-size: 14px; max-width: 90vw;
 }
+#dlg-files { width: min(520px, 94vw); }
+#files-list, #sharenb-list { list-style: none; margin: 0; padding: 0; max-height: 55vh; overflow: auto; }
+#files-list li, #sharenb-list li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+#files-list li.empty { color: var(--muted); border: 0; }
+.f-kind { min-width: 46px; padding: 4px 6px; border-radius: 6px; background: var(--desk); font-size: 11px; font-weight: 600; text-align: center; }
+.f-name { flex: 1; min-width: 140px; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.f-name small { color: var(--muted); }
+#files-list audio { width: 100%; }
+#sharenb-list li { justify-content: space-between; }
+#sharenb-status { color: var(--muted); margin: 0 0 12px; }
+#ed-rec[aria-pressed="true"] { background: #fee2e2; color: #dc2626; }
+#rec-bar {
+  position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 55; display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px 8px 14px; border-radius: 999px; background: #111827; color: #fff; font-size: 14px; font-variant-numeric: tabular-nums;
+}
+#rec-bar button { min-height: 32px; padding: 0 12px; border-radius: 999px; }
+.rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #ef4444; animation: blink 1.2s infinite; }
+@keyframes blink { 50% { opacity: .3; } }

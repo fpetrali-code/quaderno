@@ -107,6 +107,7 @@ export function inPoly(x, y, poly) {
 // Un tratto è preso se almeno metà dei suoi punti cade nel lazo; testo e foto se ci cade il centro.
 export function lassoPick(items, poly) {
   return items.filter(it => {
+    if (it.lock) return false; // immagine importata come pagina: fa da sfondo
     if (!it.p) {
       const b = bbox(it);
       return inPoly((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, poly);

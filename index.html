@@ -23,7 +23,7 @@
     <h1>Quaderno</h1>
     <input id="search" type="search" placeholder="Cerca quaderni" aria-label="Cerca quaderni">
     <button id="btn-new" class="primary">Nuovo</button>
-    <button id="btn-import">Importa PDF</button>
+    <button id="btn-import" title="PDF, immagini, Word, PowerPoint, zip di GoodNotes">Importa</button>
     <button id="btn-account"><span class="dot" data-s="off"></span><span id="acct-label">Accedi</span></button>
   </header>
   <nav id="crumbs" aria-label="Percorso"></nav>
@@ -42,6 +42,8 @@
       <button class="ic" data-tool="shape" aria-label="Forme" title="Forme"><svg viewBox="0 0 20 20"><rect x="2.5" y="2.5" width="8" height="8" rx="1"/><circle cx="13.5" cy="13.5" r="4"/></svg></button>
       <button class="ic" data-tool="text" aria-label="Testo" title="Testo"><svg viewBox="0 0 20 20"><path d="M4 5.5V3.5h12v2M10 3.5v13M7.5 16.5h5"/></svg></button>
       <button class="ic" id="ed-img" aria-label="Inserisci immagine" title="Immagine"><svg viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="1.5"/><circle cx="7" cy="8" r="1.4"/><path d="M3 15l4-4 3 3 3-3 4 4"/></svg></button>
+      <button class="ic" id="ed-rec" aria-label="Registra audio" title="Registra audio" aria-pressed="false"><svg viewBox="0 0 20 20"><rect x="7.5" y="2.5" width="5" height="9" rx="2.5"/><path d="M4.5 9.5a5.5 5.5 0 0011 0M10 15v2.5"/></svg></button>
+      <button class="ic" id="ed-files" aria-label="Allegati e registrazioni" title="Allegati e registrazioni"><svg viewBox="0 0 20 20"><path d="M15.5 9.5l-5.8 5.8a3.5 3.5 0 01-5-5l6.3-6.3a2.3 2.3 0 013.3 3.3l-6.2 6.2a1.2 1.2 0 01-1.7-1.7L12 6"/></svg></button>
     </div>
     <div class="group" id="ed-colors" aria-label="Colori"></div>
     <div class="group">
@@ -101,12 +103,32 @@
 </dialog>
 
 <dialog id="dlg-share">
-  <h2>PDF pronto</h2>
+  <h2>File pronto</h2>
   <p id="share-name"></p>
   <div class="actions"><button id="share-dl">Scarica</button><button id="share-go" class="primary">Condividi</button></div>
 </dialog>
 
-<input type="file" id="file-pdf" accept="application/pdf" hidden>
+<dialog id="dlg-files">
+  <h2>Allegati e registrazioni</h2>
+  <ul id="files-list"></ul>
+  <div class="actions"><button id="files-add">Allega file</button><button id="files-rec">Registra audio</button><button class="primary" onclick="this.closest('dialog').close()">Chiudi</button></div>
+</dialog>
+
+<dialog id="dlg-sharenb">
+  <form method="dialog" id="sharenb-form">
+    <h2>Condividi quaderno</h2>
+    <p id="sharenb-status"></p>
+    <ul id="sharenb-list"></ul>
+    <label class="field">Email della persona (deve avere già un account Quaderno) <input type="email" name="email" required autocomplete="off"></label>
+    <div class="actions"><button value="cancel" formnovalidate>Chiudi</button><button value="ok" class="primary">Condividi</button></div>
+  </form>
+</dialog>
+
+<div id="rec-bar" hidden role="status"><span class="rec-dot"></span>Registrazione <span id="rec-time">0:00</span><button id="rec-stop">Stop</button></div>
+
+<input type="file" id="file-import" multiple accept="application/pdf,.pdf,image/*,.docx,.pptx,.doc,.ppt,.zip,application/zip,.goodnotes" hidden>
+<input type="file" id="file-pages" multiple accept="application/pdf,.pdf,image/*,.docx,.pptx,.doc,.ppt" hidden>
+<input type="file" id="file-any" multiple hidden>
 <input type="file" id="file-img" accept="image/*" hidden>
 <div id="toast" role="status" hidden></div>
 </body>

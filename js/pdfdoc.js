@@ -44,19 +44,28 @@ export function renderPdfPage(doc, idx, ctx, scale) {
 
 const rgbOf = (rgb, hex) => rgb(parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255);
 // Helvetica standard copre solo WinAnsi: il resto diventa "?" invece di far fallire l'export.
-const winAnsi = s => s.replace(/[^\x20-\x7e\xa0-\xff€‘’“”–—…•]/g, '?');
+export const winAnsi = s => s.replace(/[^\x20-\x7e\xa0-\xff€‘’“”–—…•]/g, '?');
 const dataUrlBytes = src => Uint8Array.from(atob(src.split(',')[1]), ch => ch.charCodeAt(0));
 
 // shortcut: sulle pagine PDF ruotate (/Rotate) l'inchiostro esportato finisce nel posto sbagliato; da gestire se capita.
-export async function exportPdf(pages, pdfBlob) {
+// getBlob(chiave) -> Blob del PDF di origine: '' = PDF importato col quaderno, altrimenti id del PDF aggiunto (p.pf).
+export async function exportPdf(pages, getBlob) {
   const { PDFDocument, StandardFonts, rgb } = await import('../vendor/pdf-lib.esm.min.js');
   const out = await PDFDocument.create();
-  const src = pdfBlob ? await PDFDocument.load(await pdfBlob.arrayBuffer(), { ignoreEncryption: true }) : null;
+  const srcs = new Map();
+  const srcFor = async key => {
+    if (!srcs.has(key)) {
+      const b = await getBlob(key);
+      srcs.set(key, b ? await PDFDocument.load(await b.arrayBuffer(), { ignoreEncryption: true }) : null);
+    }
+    return srcs.get(key);
+  };
   const font = await out.embedFont(StandardFonts.Helvetica);
   const imgs = new Map();
   for (const p of pages) {
     let page, ox = 0, top = p.h;
-    if (p.bg === 'pdf' && src) {
+    const src = p.bg === 'pdf' ? await srcFor(p.pf || '') : null;
+    if (src) {
       [page] = await out.copyPages(src, [p.pp]);
       out.addPage(page);
       const cb = page.getCropBox();

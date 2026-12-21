@@ -41,9 +41,9 @@ export function toast(msg, ms = 2500) {
 export const safeName = s => (s || 'quaderno').replace(/[\\/:*?"<>|]+/g, '-').trim();
 
 // Su iPad apre il foglio di condivisione (AirDrop, File, Mail...). La condivisione vuole un tocco
-// "fresco", e generare il PDF richiede tempo: per questo passa da un pulsante nel dialogo.
-export function deliverPdf(blob, name) {
-  const file = new File([blob], name, { type: 'application/pdf' });
+// "fresco", e preparare il file richiede tempo: per questo passa da un pulsante nel dialogo.
+export function deliverFile(blob, name) {
+  const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
   if (navigator.maxTouchPoints > 0 && navigator.canShare?.({ files: [file] })) {
     const dlg = $('#dlg-share');
     $('#share-name').textContent = name;

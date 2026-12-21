@@ -1,4 +1,4 @@
-// Test della logica pura: node --test tests/
+// Test della logica pura: node --test tests/core.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -101,8 +101,76 @@ test('export: PDF con carta, inchiostro, evidenziatore, testo, foto e pagina PDF
     ] },
     { bg: 'pdf', pp: 0, w: 400, h: 300, items: [stroke([[10, 10], [390, 290]])] },
   ];
-  const out = await exportPdf(pages, src);
+  const out = await exportPdf(pages, () => src);
   const doc = await PDFDocument.load(await out.arrayBuffer());
   assert.equal(doc.getPageCount(), 2);
   assert.deepEqual(Object.values(doc.getPage(1).getSize()), [400, 300]);
+});
+
+// ---------- import ----------
+
+import { deflateRawSync } from 'node:zlib';
+import { unzip, breakLines } from '../js/importers.js';
+
+// Zip minimale (CRC a zero: il lettore non lo controlla).
+function makeZip(files) {
+  const enc = new TextEncoder(), locals = [], central = [];
+  let off = 0;
+  for (const [name, text, deflate] of files) {
+    const n = enc.encode(name), raw = enc.encode(text), data = deflate ? deflateRawSync(raw) : raw;
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(deflate ? 8 : 0, 8);
+    lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(raw.length, 22); lh.writeUInt16LE(n.length, 26);
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(deflate ? 8 : 0, 10);
+    ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(raw.length, 24); ch.writeUInt16LE(n.length, 28); ch.writeUInt32LE(off, 42);
+    locals.push(lh, n, data);
+    central.push(ch, n);
+    off += 30 + n.length + data.length;
+  }
+  const cd = Buffer.concat(central), end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+  return new Uint8Array(Buffer.concat([...locals, cd, end]));
+}
+
+test('zip: legge file salvati e compressi, anche in sottocartelle', async () => {
+  const z = unzip(makeZip([['Corso/Lezione 1.pdf', 'uno', false], ['Corso/Lezione 2.pdf', 'due due due due due', true], ['vuota/', '', false]]));
+  assert.deepEqual([...z.keys()], ['Corso/Lezione 1.pdf', 'Corso/Lezione 2.pdf']);
+  assert.equal(new TextDecoder().decode(await z.get('Corso/Lezione 1.pdf')()), 'uno');
+  assert.equal(new TextDecoder().decode(await z.get('Corso/Lezione 2.pdf')()), 'due due due due due');
+  assert.throws(() => unzip(new Uint8Array(50)), /zip non valido/);
+});
+
+test('impaginazione: va a capo entro la larghezza, spezza le parole lunghe, rispetta gli a capo', async () => {
+  const { PDFDocument, StandardFonts } = await import('../vendor/pdf-lib.esm.min.js');
+  const doc = await PDFDocument.create(), r = await doc.embedFont(StandardFonts.Helvetica);
+  const F = { r, b: await doc.embedFont(StandardFonts.HelveticaBold), i: r, bi: r };
+  const lines = breakLines([
+    { t: 'Questa è una frase abbastanza lunga da andare a capo più volte ', size: 12 },
+    { t: 'grassetto', size: 12, b: true },
+    { br: true, size: 12 },
+    { t: 'Supercalifragilistichespiralidoso', size: 12 },
+  ], 100, F);
+  assert.ok(lines.length >= 5);
+  for (const l of lines) assert.ok(l.w <= 100.01, `riga troppo larga: ${l.w}`);
+  assert.ok(lines.some(l => l.parts.some(p => p.f === F.b && p.t === 'grassetto')));
+  assert.equal(breakLines([{ t: '', size: 11 }], 100, F).length, 1); // paragrafo vuoto = una riga vuota
+});
+
+test('lazo: non seleziona le immagini importate come pagina', () => {
+  const items = [{ i: 'bg', t: 'img', x: 0, y: 0, w: 100, h: 100, lock: true }, { i: 'im', t: 'img', x: 10, y: 10, w: 20, h: 20 }];
+  assert.deepEqual(lassoPick(items, [[0, 0], [100, 0], [100, 100], [0, 100]]), ['im']);
+});
+
+test('export: pagine da due PDF diversi nello stesso quaderno', async () => {
+  const { PDFDocument } = await import('../vendor/pdf-lib.esm.min.js');
+  const mk = async size => { const d = await PDFDocument.create(); d.addPage(size); d.addPage(size); return new Blob([await d.save()]); };
+  const blobs = { '': await mk([400, 300]), f2: await mk([200, 500]) };
+  const pages = [
+    { bg: 'pdf', pp: 1, w: 400, h: 300, items: [] },
+    { bg: 'pdf', pp: 0, pf: 'f2', w: 200, h: 500, items: [stroke([[10, 10], [150, 400]])] },
+  ];
+  const doc = await PDFDocument.load(await (await exportPdf(pages, k => blobs[k])).arrayBuffer());
+  assert.deepEqual(doc.getPages().map(p => Object.values(p.getSize())), [[400, 300], [200, 500]]);
 });

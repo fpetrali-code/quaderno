@@ -60,7 +60,8 @@ export function afterPush(cur, pushedRev, row) {
 export function takeRemote(cur, row) {
   return !cur || (!cur.dirty && cur.updated_at !== row.updated_at);
 }
-const strip = ({ dirty, rev, pdfPending, updated_at, ...r }) => r;
+const strip = ({ dirty, rev, pdfPending, updated_at, owner, ...r }) => r;
+const MAX_FILE = 50 * 1024 * 1024; // limite per file del piano gratuito Supabase
 
 export function schedule(ms = 2500) {
   clearTimeout(timer);
@@ -77,6 +78,7 @@ async function run() {
   busy = true;
   setStatus('syncing');
   try {
+    await purgeUnshared(c, u);
     await push(c, u);
     const changed = await pull(c);
     setStatus('ok');
@@ -90,13 +92,24 @@ async function run() {
   }
 }
 
+// Un file troppo grande resta solo su questo dispositivo: avvisa e non blocca il resto della sync.
+async function upload(c, path, blob, name) {
+  if (blob.size > MAX_FILE) { emit('warn', `"${name}" supera i 50 MB: resta solo su questo dispositivo`); return; }
+  const { error } = await c.storage.from('pdf').upload(path, blob, { upsert: true, contentType: blob.type || 'application/octet-stream' });
+  if (error) throw error;
+}
+
 async function push(c, u) {
   for (const nb of (await db.all('notebooks')).filter(n => n.pdfPending && !n.deleted)) {
     const blob = await db.get('files', nb.id);
-    if (!blob) continue;
-    const { error } = await c.storage.from('pdf').upload(`${u.id}/${nb.id}.pdf`, blob, { upsert: true, contentType: 'application/pdf' });
-    if (error) throw error;
+    if (blob) await upload(c, `${nb.owner || u.id}/${nb.id}.pdf`, blob, nb.title);
     await db.update('notebooks', nb.id, cur => cur && { ...cur, pdfPending: false });
+  }
+  for (const k of (await db.keys('files')).filter(k => String(k).startsWith('up:'))) {
+    const fid = k.slice(3), mark = await db.get('files', k);
+    const n = await db.get('notebooks', mark.nb), blob = await db.get('files', fid);
+    if (n && !n.deleted && blob) await upload(c, `${n.owner || u.id}/${n.id}/${fid}`, blob, mark.name || 'file');
+    await db.del('files', k);
   }
   for (const store of ['notebooks', 'pages']) {
     const dirty = (await db.all(store)).filter(r => r.dirty);
@@ -121,6 +134,7 @@ async function pull(c) {
       const { data, error } = await c.from(store).select('*').gt('updated_at', since).order('updated_at').range(from, from + 499);
       if (error) throw error;
       for (const { user_id, ...row } of data) {
+        if (store === 'notebooks') row.owner = user_id;
         if (await db.update(store, row.id, cur => takeRemote(cur, row) && row)) changed.push({ store, row });
         if (row.updated_at > max) max = row.updated_at;
       }
@@ -131,11 +145,53 @@ async function pull(c) {
   return changed;
 }
 
-export async function fetchPdf(nbId) {
+// Quaderni condivisi con me che il proprietario ha smesso di condividere: spariscono da qui.
+async function purgeUnshared(c, u) {
+  const theirs = (await db.all('notebooks')).filter(n => n.owner && n.owner !== u.id);
+  if (!theirs.length) return;
+  const { data, error } = await c.from('shares').select('nb').eq('user_id', u.id);
+  if (error) throw error;
+  const ok = new Set(data.map(r => r.nb)), gone = theirs.filter(n => !ok.has(n.id));
+  for (const n of gone) await purgeLocal(n);
+  if (gone.length) emit('pulled', gone.map(n => ({ store: 'notebooks', row: { ...n, deleted: true } })));
+}
+
+export async function purgeLocal(n) {
+  for (const p of await db.pagesOf(n.id)) await db.del('pages', p.id);
+  for (const f of n.files || []) await db.del('files', f.id);
+  await db.del('files', n.id);
+  await db.del('notebooks', n.id);
+}
+
+// File da caricare alla prossima sync (il file vero è già in 'files' con chiave fid).
+export async function queueUpload(nbId, fid, name) {
+  await db.put('files', { nb: nbId, name }, 'up:' + fid);
+  schedule(0);
+}
+
+async function download(path, key) {
   const c = client(), u = await user();
   if (!c || !u) return null;
-  const { data, error } = await c.storage.from('pdf').download(`${u.id}/${nbId}.pdf`);
+  const { data, error } = await c.storage.from('pdf').download(path(u));
   if (error) throw error;
-  await db.put('files', data, nbId);
+  await db.put('files', data, key);
   return data;
+}
+export const fetchPdf = n => download(u => `${n.owner || u.id}/${n.id}.pdf`, n.id);
+export const fetchFile = (n, fid) => download(u => `${n.owner || u.id}/${n.id}/${fid}`, fid);
+
+export async function syncNow() { clearTimeout(timer); await run(); }
+
+export async function shareNotebook(nbId, email) {
+  const { error } = await client().rpc('share_notebook', { nb_id: nbId, target_email: email });
+  if (error) throw error;
+}
+export async function sharesOf(nbId) {
+  const { data, error } = await client().from('shares').select('user_id,email').eq('nb', nbId).order('created_at');
+  if (error) throw error;
+  return data;
+}
+export async function unshare(nbId, userId) {
+  const { error } = await client().from('shares').delete().eq('nb', nbId).eq('user_id', userId);
+  if (error) throw error;
 }

@@ -5,8 +5,9 @@ import {
   uid, A4, HL_ALPHA, PAPER_COLOR, PAPERS, outline, svgPath, addPoint, paperMarks,
   bbox, unionBox, inBox, hitStroke, lassoPick, transform, shapePoints, wrapText,
 } from './ink.js';
-import { loadPdf, renderPdfPage, exportPdf } from './pdfdoc.js';
-import { $, menu, toast, deliverPdf, safeName } from './ui.js';
+import { loadPdf, renderPdfPage, exportPdf, pdfPageSizes } from './pdfdoc.js';
+import { imageData, imagePages, toPdf } from './importers.js';
+import { $, esc, menu, toast, deliverFile, safeName } from './ui.js';
 
 const MAX_PX = 6e6; // pixel massimi per canvas: Safari su iPad ha un tetto alla memoria totale dei canvas
 const COLORS = ['#1f2937', '#2563eb', '#dc2626', '#16a34a', '#ea580c', '#7c3aed', '#facc15', '#22d3ee'];
@@ -23,7 +24,10 @@ const st = Object.assign(
 const saveSt = () => localStorage.setItem('quaderno.tools', JSON.stringify(st));
 
 const scroller = $('#scroller'), pagesEl = $('#pages'), panelEl = $('#ed-panel'), panelList = $('#ed-panel-list');
-let nb = null, pages = [], pdfDoc = null, io = null, panelIo = null;
+let nb = null, pages = [], io = null, panelIo = null, rec = null;
+// PDF di origine aperti con pdf.js: chiave '' = PDF importato col quaderno, altrimenti id del PDF aggiunto (p.pf).
+// null = in caricamento (o non disponibile offline: si riprova dopo qualche secondo).
+const docs = new Map();
 const els = new Map(); // id pagina -> { el, bg, ink, q, task }
 let zoom = 1, fit = 1, zoomTimer = 0, raf = 0;
 let hist = { undo: [], redo: [] }, sel = null, act = null, editing = null, clip = null;
@@ -51,19 +55,19 @@ export async function openNotebook(id) {
   pages = await loadPages();
   build();
   syncToolbar();
-  if (nb.pdf) loadNbPdf();
   return true;
 }
 
 export function close() {
+  stopRec();
   commitText();
   clearSel();
   io?.disconnect();
   els.forEach((r, id) => unmount(id));
   els.clear();
   pagesEl.innerHTML = '';
-  pdfDoc?.destroy();
-  pdfDoc = null;
+  docs.forEach(d => d?.destroy());
+  docs.clear();
   nb = null;
   pages = [];
 }
@@ -73,15 +77,25 @@ async function loadPages() {
   return nb.pages.map(id => byId.get(id)).filter(p => p && !p.deleted);
 }
 
-async function loadNbPdf() {
-  const id = nb.id;
-  let blob = await db.get('files', id);
-  if (!blob) blob = await sync.fetchPdf(id).catch(() => null);
-  if (!blob || nb?.id !== id) return;
-  const doc = await loadPdf(blob);
-  if (nb?.id !== id) return doc.destroy();
-  pdfDoc = doc;
-  els.forEach((r, pid) => r.ink && paint(pid));
+// File del quaderno (PDF di origine, allegati, audio): dal dispositivo, altrimenti dal cloud.
+async function blobOf(n, key) {
+  return (await db.get('files', key || n.id)) || (await (key ? sync.fetchFile(n, key) : sync.fetchPdf(n)).catch(() => null));
+}
+
+function docFor(p) {
+  const key = p.pf || '';
+  if (!docs.has(key)) loadDoc(key);
+  return docs.get(key) || null;
+}
+
+async function loadDoc(key) {
+  docs.set(key, null);
+  const id = nb.id, blob = await blobOf(nb, key);
+  const doc = blob && nb?.id === id ? await loadPdf(blob).catch(() => null) : null;
+  if (nb?.id !== id) return doc?.destroy();
+  if (!doc) return setTimeout(() => docs.get(key) === null && docs.delete(key), 10000);
+  docs.set(key, doc);
+  els.forEach((r, pid) => r.ink && (pageById(pid)?.pf || '') === key && paint(pid));
   if (!panelEl.hidden) renderPanel();
 }
 
@@ -153,9 +167,10 @@ function paint(id) {
   ctx.setTransform(r.q, 0, 0, r.q, 0, 0);
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, p.w, p.h);
+  const doc = p.bg === 'pdf' && docFor(p);
   if (p.bg !== 'pdf') drawPaper(ctx, p);
-  else if (pdfDoc) { r.task?.cancel(); r.task = renderPdfPage(pdfDoc, p.pp, ctx, r.q); }
-  else { ctx.fillStyle = '#9ca3af'; ctx.font = `14px ${FONT}`; ctx.fillText(nb.pdf ? 'Caricamento PDF…' : '', 24, 36); }
+  else if (doc) { r.task?.cancel(); r.task = renderPdfPage(doc, p.pp, ctx, r.q); }
+  else { ctx.fillStyle = '#9ca3af'; ctx.font = `14px ${FONT}`; ctx.fillText('Caricamento PDF…', 24, 36); }
   paintInk(id);
 }
 
@@ -469,16 +484,10 @@ function commitText() {
 }
 
 async function insertImage(file) {
-  const bmp = await createImageBitmap(file);
-  const s = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-  const c = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * s), height: Math.round(bmp.height * s) });
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#fff'; // shortcut: JPEG senza trasparenza, i PNG trasparenti diventano a fondo bianco
-  ctx.fillRect(0, 0, c.width, c.height);
-  ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  const im = await imageData(file);
   const p = pages[currentIdx()];
-  const w = Math.min(p.w * 0.6, c.width / 2), h = (w * c.height) / c.width;
-  const it = { i: uid(), t: 'img', x: (p.w - w) / 2, y: Math.max(20, (p.h - h) / 2), w, h, src: c.toDataURL('image/jpeg', 0.85) };
+  const w = Math.min(p.w * 0.6, im.w / 2), h = (w * im.h) / im.w;
+  const it = { i: uid(), t: 'img', x: (p.w - w) / 2, y: Math.max(20, (p.h - h) / 2), w, h, src: im.src };
   commit(p, [...p.items, it]);
   setTool('lasso');
   setSel(p.id, [it.i]);
@@ -591,7 +600,7 @@ async function pageAction(a, id) {
     if (j < 0 || j >= nb.pages.length) return;
     [nb.pages[i], nb.pages[j]] = [nb.pages[j], nb.pages[i]];
   } else if (a === 'dup') {
-    const np = newPage(p.bg, p, p.items, p.pp);
+    const np = { ...newPage(p.bg, p, p.items, p.pp), pf: p.pf };
     nb.pages.splice(i + 1, 0, np.id);
     await savePage(np);
   } else if (a === 'del') {
@@ -604,6 +613,30 @@ async function pageAction(a, id) {
   await saveNb();
   pages = await loadPages();
   build(true);
+}
+
+// Pagine nuove da file, dopo la pagina corrente: immagini (una pagina ciascuna), PDF, Word, PowerPoint.
+async function addPagesFrom(files) {
+  const ref = pages[currentIdx()], add = [], errors = [];
+  toast('Importo…', 60000);
+  for (const f of files) {
+    try {
+      if (f.type.startsWith('image/')) { for (const pg of await imagePages([f])) add.push(newPage('blank', pg, pg.items)); continue; }
+      const blob = await toPdf(f), sizes = await pdfPageSizes(blob), fid = uid();
+      await db.put('files', blob, fid);
+      nb.files = [...(nb.files || []), { id: fid, kind: 'pdf', name: f.name, size: blob.size, created: new Date().toISOString() }];
+      await sync.queueUpload(nb.id, fid, f.name);
+      sizes.forEach((sz, i) => add.push({ ...newPage('pdf', sz, [], i), pf: fid }));
+    } catch (err) { errors.push(`${f.name}: ${err.message}`); }
+  }
+  toast(errors.length ? errors.join(' · ') : `Aggiunte ${add.length} pagine`, errors.length ? 8000 : 2500);
+  if (!add.length) return;
+  nb.pages.splice(ref ? nb.pages.indexOf(ref.id) + 1 : nb.pages.length, 0, ...add.map(p => p.id));
+  for (const p of add) await savePage(p);
+  await saveNb();
+  pages = await loadPages();
+  build(true);
+  scrollToPage(add[0].id);
 }
 
 function scrollToPage(id) { els.get(id)?.el.scrollIntoView({ block: 'start' }); }
@@ -632,8 +665,9 @@ async function thumb(li) {
   ctx.setTransform(q, 0, 0, q, 0, 0);
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, p.w, p.h);
+  const doc = p.bg === 'pdf' && docFor(p);
   if (p.bg !== 'pdf') drawPaper(ctx, p);
-  else if (pdfDoc) { await renderPdfPage(pdfDoc, p.pp, ctx, q).promise; ctx.setTransform(q, 0, 0, q, 0, 0); }
+  else if (doc) { await renderPdfPage(doc, p.pp, ctx, q).promise; ctx.setTransform(q, 0, 0, q, 0, 0); }
   drawItems(ctx, p.items, () => thumb(li));
 }
 
@@ -672,12 +706,15 @@ export async function exportNotebook(n) {
   toast('Preparo il PDF…', 10000);
   const byId = new Map((await db.pagesOf(n.id)).map(p => [p.id, p]));
   const list = n.pages.map(id => byId.get(id)).filter(p => p && !p.deleted);
-  let blob = n.pdf ? await db.get('files', n.id) : null;
-  if (n.pdf && !blob) blob = await sync.fetchPdf(n.id).catch(() => null);
-  if (n.pdf && !blob) return toast('PDF originale non disponibile offline');
-  const out = await exportPdf(list, blob);
+  const blobs = new Map();
+  for (const key of new Set(list.filter(p => p.bg === 'pdf').map(p => p.pf || ''))) {
+    const b = await blobOf(n, key);
+    if (!b) return toast('PDF originale non disponibile offline');
+    blobs.set(key, b);
+  }
+  const out = await exportPdf(list, key => blobs.get(key));
   toast('PDF pronto', 1500);
-  deliverPdf(out, safeName(n.title) + '.pdf');
+  deliverFile(out, safeName(n.title) + '.pdf');
 }
 
 // ---------- barra strumenti ----------
@@ -737,7 +774,11 @@ $('#ed-zoomout').onclick = () => setZoom(zoom / 1.25);
 $('#ed-finger').onclick = () => { st.finger = !st.finger; saveSt(); syncToolbar(); toast(st.finger ? 'Disegno col dito attivo: due dita per scorrere' : 'Col dito ora scorri, scrivi con la matita'); };
 $('#ed-img').onclick = () => $('#file-img').click();
 $('#file-img').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) insertImage(f).catch(err => toast('Immagine non leggibile: ' + err.message)); };
-$('#ed-addpage').onclick = e => menu(e.currentTarget, Object.entries(PAPERS).map(([k, label]) => [`Pagina ${label.toLowerCase()}`, () => addPage(k)]));
+$('#ed-addpage').onclick = e => menu(e.currentTarget, [
+  ...Object.entries(PAPERS).map(([k, label]) => [`Pagina ${label.toLowerCase()}`, () => addPage(k)]),
+  ['Da immagini, PDF, Word o PowerPoint…', () => $('#file-pages').click()],
+]);
+$('#file-pages').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length && nb) addPagesFrom(fs); };
 $('#ed-panel-btn').onclick = () => {
   panelEl.hidden = !panelEl.hidden;
   $('#ed-panel-btn').setAttribute('aria-pressed', !panelEl.hidden);
@@ -756,3 +797,102 @@ document.addEventListener('keydown', e => {
   else if (mod && e.key.toLowerCase() === 'v' && clip) paste();
   else if ((e.key === 'Delete' || e.key === 'Backspace') && sel) selAction('del');
 });
+
+// ---------- allegati e registrazioni ----------
+
+const fmtSize = b => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+const fmtDur = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+function renderFiles() {
+  const list = (nb?.files || []).filter(f => f.kind !== 'pdf');
+  $('#files-list').innerHTML = list.length ? list.map(f => `<li data-id="${f.id}">
+    <span class="f-kind">${f.kind === 'audio' ? 'Audio' : esc((f.name.split('.').pop() || 'file').slice(0, 4).toUpperCase())}</span>
+    <span class="f-name"><b>${esc(f.name)}</b><small>${f.kind === 'audio' ? fmtDur(f.dur || 0) + ' · ' : ''}${fmtSize(f.size || 0)} · ${new Date(f.created).toLocaleDateString('it-IT')}</small></span>
+    <button data-a="${f.kind === 'audio' ? 'play' : 'open'}">${f.kind === 'audio' ? 'Ascolta' : 'Apri'}</button>
+    <button data-a="del" aria-label="Elimina ${esc(f.name)}">Elimina</button></li>`).join('')
+    : '<li class="empty">Nessun allegato. Registra l’audio di una lezione o allega un file qualsiasi.</li>';
+  $('#files-rec').textContent = rec ? 'Ferma registrazione' : 'Registra audio';
+}
+
+$('#files-list').addEventListener('click', async e => {
+  const li = e.target.closest('li[data-id]'), a = e.target.dataset.a;
+  const f = li && nb?.files?.find(x => x.id === li.dataset.id);
+  if (!f || !a) return;
+  if (a === 'del') {
+    if (!confirm(`Eliminare "${f.name}"?`)) return;
+    // shortcut: il file resta nello storage Supabase, come i PDF dei quaderni eliminati
+    nb.files = nb.files.filter(x => x.id !== f.id);
+    await db.del('files', f.id);
+    await saveNb();
+    return renderFiles();
+  }
+  e.target.disabled = true;
+  const blob = await blobOf(nb, f.id);
+  e.target.disabled = false;
+  if (!blob) return toast('File non disponibile: serve la connessione per scaricarlo');
+  if (a === 'open') return deliverFile(blob, f.name);
+  const au = Object.assign(document.createElement('audio'), { controls: true, autoplay: true, src: URL.createObjectURL(blob) });
+  e.target.replaceWith(au);
+});
+
+$('#ed-files').onclick = () => { renderFiles(); $('#dlg-files').showModal(); };
+$('#files-add').onclick = () => $('#file-any').click();
+$('#files-rec').onclick = () => (rec ? stopRec() : startRec());
+$('#ed-rec').onclick = () => (rec ? stopRec() : startRec());
+$('#rec-stop').onclick = () => stopRec();
+$('#file-any').onchange = async e => {
+  const fs = [...e.target.files];
+  e.target.value = '';
+  for (const f of fs) {
+    const fid = uid(), blob = new Blob([await f.arrayBuffer()], { type: f.type || 'application/octet-stream' });
+    await db.put('files', blob, fid);
+    nb.files = [...(nb.files || []), { id: fid, kind: 'file', name: f.name, mime: blob.type, size: blob.size, created: new Date().toISOString() }];
+    await sync.queueUpload(nb.id, fid, f.name);
+  }
+  if (fs.length) { await saveNb(); renderFiles(); }
+};
+
+// shortcut: su iPad la registrazione si ferma se l'app va in background o lo schermo si blocca (limite di Safari).
+async function startRec() {
+  if (rec || !nb) return;
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('Registrazione audio non supportata da questo browser');
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast('Microfono non disponibile: controlla il permesso nelle impostazioni'); }
+  // audio/mp4 prima: è l'unico che Safari registra e lo riproducono tutti
+  const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(m => MediaRecorder.isTypeSupported(m)) || '';
+  const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : {}), chunks = [], nbId = nb.id, t0 = Date.now();
+  mr.ondataavailable = e => e.data.size && chunks.push(e.data);
+  mr.onstop = () => saveRec(nbId, new Blob(chunks, { type: (mr.mimeType || mime || 'audio/mp4').split(';')[0] }), Date.now() - t0);
+  mr.start(1000);
+  const tick = () => { $('#rec-time').textContent = fmtDur((Date.now() - t0) / 1000); };
+  rec = { mr, stream, timer: setInterval(tick, 500) };
+  tick();
+  recUi();
+}
+
+function stopRec() {
+  if (!rec) return;
+  clearInterval(rec.timer);
+  rec.mr.stop();
+  rec.stream.getTracks().forEach(t => t.stop());
+  rec = null;
+  recUi();
+}
+
+function recUi() {
+  $('#rec-bar').hidden = !rec;
+  $('#ed-rec').setAttribute('aria-pressed', !!rec);
+  if ($('#dlg-files').open) renderFiles();
+}
+
+async function saveRec(nbId, blob, ms) {
+  if (!blob.size) return toast('Registrazione vuota: niente da salvare');
+  const fid = uid(), ext = blob.type.includes('webm') ? 'webm' : 'm4a';
+  const name = `Registrazione ${new Date().toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }).replace(/\//g, '-')}.${ext}`;
+  const f = { id: fid, kind: 'audio', name, mime: blob.type, size: blob.size, dur: Math.round(ms / 1000), created: new Date().toISOString() };
+  await db.put('files', blob, fid);
+  if (nb?.id === nbId) { nb.files = [...(nb.files || []), f]; await saveNb(); if ($('#dlg-files').open) renderFiles(); }
+  else await db.update('notebooks', nbId, cur => cur && { ...cur, files: [...(cur.files || []), f], dirty: true, rev: (cur.rev || 0) + 1 });
+  await sync.queueUpload(nbId, fid, name);
+  toast('Registrazione salvata negli allegati del quaderno');
+}

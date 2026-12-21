@@ -12,7 +12,12 @@ Costi: zero. Il codice gira su un hosting statico gratuito (GitHub Pages o Cloud
 - Forme dritte: linea, freccia, rettangolo, ellisse
 - Lazo: seleziona tratti, testi e foto; trascina per spostare, tira la maniglia in basso a destra per ridimensionare; menu per copiare, duplicare, eliminare; toccando un colore ricolori la selezione
 - Caselle di testo e foto (anche dalla fotocamera dell'iPad)
-- Import di PDF su cui scrivere sopra
+- Import di PDF su cui scrivere sopra, anche più file insieme
+- Import di immagini (una pagina per foto), Word (.docx) e PowerPoint (.pptx) convertiti in PDF: la conversione è approssimata, per un risultato fedele salva prima in PDF
+- Storico da GoodNotes: in GoodNotes seleziona i quaderni, Esporta → PDF, poi importa i PDF o lo zip (le cartelle dello zip diventano cartelle). La scrittura arriva come parte del PDF, quindi si annota sopra ma non si modifica tratto per tratto. I file .goodnotes non si leggono fuori da GoodNotes.
+- Pagine aggiunte a un quaderno esistente da immagini, PDF, Word o PowerPoint (pulsante "Aggiungi pagina")
+- Registrazione audio (microfono nella barra) e allegati di qualsiasi tipo (graffetta): restano nel quaderno e si sincronizzano
+- Condivisione: dal menu ⋯ di un quaderno, "Condividi…" con l'email di un'altra persona che ha un account Quaderno. Lo vede e lo modifica in "Condivisi con me"; puoi togliere la condivisione quando vuoi
 - Export in PDF: su iPad apre il foglio di condivisione (AirDrop verso il Mac, File, Mail), su computer scarica il file
 - Pannello pagine con miniature: sposta, duplica, elimina pagine
 - Cartelle e ricerca per titolo nella libreria
@@ -69,13 +74,18 @@ Ricarica i file modificati sul repository. I dispositivi prendono la nuova versi
 - La gomma cancella tratti interi, non porzioni.
 - Le foto si salvano in JPEG: i PNG trasparenti diventano a fondo bianco.
 - Sulle pagine PDF ruotate l'inchiostro nell'export può finire spostato.
-- Eliminando un quaderno importato da PDF, il file originale resta nello storage di Supabase (Storage > pdf).
+- Eliminando un quaderno, un allegato o una registrazione, il file resta nello storage di Supabase (Storage > pdf).
+- File oltre 50 MB (limite del piano gratuito) restano solo sul dispositivo dove li hai aggiunti.
+- Su iPad la registrazione si ferma se l'app va in background o lo schermo si blocca.
+- Quaderni condivisi: se tu e l'altra persona scrivete sulla stessa pagina nello stesso momento, resta l'ultima versione salvata.
 - Piano gratuito Supabase: 500 MB di database e 1 GB di file. I progetti gratuiti vanno in pausa dopo una settimana senza uso: si riattivano dalla dashboard, le note restano.
-- Non ci sono ancora: riconoscimento e ricerca della scrittura a mano, registrazione audio, condivisione con altre persone, modelli di pagina oltre alle quattro carte. Le prime due richiedono servizi esterni, spesso a pagamento.
+- Non ci sono ancora: riconoscimento e ricerca della scrittura a mano, modelli di pagina oltre alle quattro carte, audio legato ai tratti scritti durante la registrazione.
 
 ## Per sviluppatori
 
 - Prova in locale: `node serve.mjs`, poi http://localhost:8095
 - Test: `node --test tests/core.test.mjs`
-- Struttura: `js/ink.js` geometria dei tratti (pura, testata), `js/editor.js` editor, `js/app.js` libreria e account, `js/sync.js` sync Supabase, `js/db.js` archivio locale IndexedDB, `js/pdfdoc.js` import ed export PDF, `sw.js` funzionamento offline.
+- Dopo una modifica a `supabase/schema.sql` va rieseguito tutto il file nel SQL Editor (è scritto per poterlo rieseguire). Va fatto prima di pubblicare il codice che usa le colonne nuove.
+- Ogni modifica ai file dell'app richiede di cambiare `CACHE` in `sw.js`, altrimenti gli iPad tengono la versione vecchia più a lungo.
+- Struttura: `js/ink.js` geometria dei tratti (pura, testata), `js/editor.js` editor, `js/app.js` libreria e account, `js/sync.js` sync Supabase, `js/db.js` archivio locale IndexedDB, `js/pdfdoc.js` lettura ed export PDF, `js/importers.js` zip, immagini e conversione Word/PowerPoint, `sw.js` funzionamento offline.
 - Librerie in `vendor/`, senza passaggi di build: pdf.js 4.10.38, pdf-lib 1.17.1, perfect-freehand 1.2.2, supabase-js 2.120.1.
