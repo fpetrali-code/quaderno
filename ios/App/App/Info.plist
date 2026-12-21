@@ -46,6 +46,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>GrafiteNote trascrive le registrazioni in testo con il riconoscimento vocale di iPadOS.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>GrafiteNote usa il microfono per registrare l'audio mentre prendi appunti.</string>
 	<key>NSCameraUsageDescription</key>

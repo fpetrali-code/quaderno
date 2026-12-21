@@ -7,7 +7,7 @@ import {
 } from './ink.js';
 import { loadPdf, renderPdfPage, exportPdf, pdfPageSizes } from './pdfdoc.js';
 import { imageData, imagePages, toPdf } from './importers.js';
-import { $, esc, menu, toast, deliverFile, safeName, paperPicker } from './ui.js';
+import { $, esc, menu, toast, deliverFile, safeName, paperPicker, isNative, base64Of } from './ui.js';
 
 const MAX_PX = 6e6; // pixel massimi per canvas: Safari su iPad ha un tetto alla memoria totale dei canvas
 const COLORS = ['#000000', '#007aff', '#ff3b30', '#34c759', '#ff9500', '#af52de', '#ffcc00', '#5ac8fa'];
@@ -857,7 +857,7 @@ function renderFiles() {
   $('#files-list').innerHTML = list.length ? list.map(f => `<li data-id="${f.id}">
     <span class="f-kind">${f.kind === 'audio' ? 'Audio' : esc((f.name.split('.').pop() || 'file').slice(0, 4).toUpperCase())}</span>
     <span class="f-name"><b>${esc(f.name)}</b><small>${f.kind === 'audio' ? fmtDur(f.dur || 0) + ' · ' : ''}${fmtSize(f.size || 0)} · ${new Date(f.created).toLocaleDateString('it-IT')}</small></span>
-    <button data-a="${f.kind === 'audio' ? 'play' : 'open'}">${f.kind === 'audio' ? 'Ascolta' : 'Apri'}</button>
+    <button data-a="${f.kind === 'audio' ? 'play' : 'open'}">${f.kind === 'audio' ? 'Ascolta' : 'Apri'}</button>${f.kind === 'audio' && isNative ? '<button data-a="tx">Trascrivi</button>' : ''}
     <button data-a="del" aria-label="Elimina ${esc(f.name)}">Elimina</button></li>`).join('')
     : '<li class="empty">Nessun allegato. Registra l’audio di una lezione o allega un file qualsiasi.</li>';
   $('#files-rec').textContent = rec ? 'Ferma registrazione' : 'Registra audio';
@@ -880,11 +880,12 @@ $('#files-list').addEventListener('click', async e => {
   e.target.disabled = false;
   if (!blob) return toast('File non disponibile: serve la connessione per scaricarlo');
   if (a === 'open') return deliverFile(blob, f.name);
+  if (a === 'tx') return transcribe(nb.id, f, blob);
   const au = Object.assign(document.createElement('audio'), { controls: true, autoplay: true, src: URL.createObjectURL(blob) });
   e.target.replaceWith(au);
 });
 
-$('#ed-files').onclick = () => { renderFiles(); $('#dlg-files').showModal(); };
+$('#ed-files').onclick = () => { renderFiles(); loadLangs(); $('#dlg-files').showModal(); };
 $('#files-add').onclick = () => $('#file-any').click();
 $('#files-rec').onclick = () => (rec ? stopRec() : startRec());
 $('#ed-rec').onclick = () => (rec ? stopRec() : startRec());
@@ -909,7 +910,7 @@ async function startRec() {
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast('Microfono non disponibile: controlla il permesso nelle impostazioni'); }
   // audio/mp4 prima: è l'unico che Safari registra e lo riproducono tutti
   const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(m => MediaRecorder.isTypeSupported(m)) || '';
-  const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : {}), chunks = [], nbId = nb.id, t0 = Date.now();
+  const mr = new MediaRecorder(stream, { audioBitsPerSecond: 64000, ...(mime ? { mimeType: mime } : {}) }), chunks = [], nbId = nb.id, t0 = Date.now();
   mr.ondataavailable = e => e.data.size && chunks.push(e.data);
   mr.onstop = () => saveRec(nbId, new Blob(chunks, { type: (mr.mimeType || mime || 'audio/mp4').split(';')[0] }), Date.now() - t0);
   mr.start(1000);
@@ -944,6 +945,55 @@ async function saveRec(nbId, blob, ms) {
   else await db.update('notebooks', nbId, cur => cur && { ...cur, files: [...(cur.files || []), f], dirty: true, rev: (cur.rev || 0) + 1 });
   await sync.queueUpload(nbId, fid, name);
   toast('Registrazione salvata negli allegati del quaderno');
+  if (isNative) transcribe(nbId, f, blob);
+}
+
+// ---------- trascrizione (riconoscimento vocale di iPadOS, solo nell'app) ----------
+
+const lang = () => localStorage.getItem('gn-lang') || 'it-IT';
+$('#files-lang').onchange = e => localStorage.setItem('gn-lang', e.target.value);
+
+let langsLoaded = false;
+async function loadLangs() {
+  if (!isNative || langsLoaded) return;
+  try {
+    const { locales } = await window.Capacitor.nativePromise('Quaderno', 'speechLocales', {});
+    locales.sort((a, b) => a.name.localeCompare(b.name, 'it'));
+    $('#files-lang').innerHTML = locales.map(l => `<option value="${l.id}">${esc(l.name)}${l.offline ? '' : ' (serve internet)'}</option>`).join('');
+    $('#files-lang').value = locales.some(l => l.id === lang()) ? lang() : 'it-IT';
+    $('#files-lang-row').hidden = false;
+    langsLoaded = true;
+  } catch { /* app vecchia senza il metodo: niente scelta lingua */ }
+}
+
+// Testo e lingua restano nei dati del file, così un secondo "Trascrivi" non rifà il lavoro.
+async function setFileMeta(nbId, fid, patch) {
+  const put = files => files.map(x => (x.id === fid ? { ...x, ...patch } : x));
+  if (nb?.id === nbId) { nb.files = put(nb.files || []); await saveNb(); }
+  else await db.update('notebooks', nbId, cur => cur && { ...cur, files: put(cur.files || []), dirty: true, rev: (cur.rev || 0) + 1 });
+}
+
+async function transcribe(nbId, f, blob) {
+  let { tx, txLang: l = lang(), txIt } = f;
+  if (!tx) {
+    toast('Trascrizione in corso…', 4000);
+    try {
+      const r = await window.Capacitor.nativePromise('Quaderno', 'transcribe', { data: await base64Of(blob), ext: f.name.split('.').pop(), locale: l });
+      tx = (r.text || '').trim();
+    } catch (e) { return toast(String(e.message || e), 6000); }
+    if (!tx) return toast('Nessuna parola riconosciuta nella registrazione');
+    await setFileMeta(nbId, f.id, { tx, txLang: l });
+  }
+  // lingua diversa dall'italiano: traduzione con la funzione Claude, se configurata
+  if (!l.startsWith('it') && !txIt) {
+    try {
+      txIt = (await sync.askClaude('traduci', [], '', tx)).testo || '';
+      if (txIt) await setFileMeta(nbId, f.id, { txIt });
+    } catch (e) { toast('Traduzione non riuscita: ' + e.message, 6000); }
+  }
+  if (nb?.id !== nbId) return toast('Trascrizione pronta: la trovi con "Trascrivi" negli allegati del quaderno', 5000);
+  $('#dlg-files').close();
+  await addTextPages(`Trascrizione · ${f.name.replace(/\.\w+$/, '')}\n\n${tx}${txIt ? `\n\nTraduzione in italiano\n\n${txIt}` : ''}`);
 }
 
 // ---------- Claude ----------

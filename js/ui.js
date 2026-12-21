@@ -59,8 +59,11 @@ export function deliverFile(blob, name) {
 }
 
 // Nell'app iOS il browser non scarica né condivide file: li passa al foglio di condivisione nativo.
+export const isNative = location.protocol === 'capacitor:';
+export const base64Of = blob => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = ko; r.readAsDataURL(blob); });
+
 async function nativeShare(blob, name) {
-  const data = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = ko; r.readAsDataURL(blob); });
+  const data = await base64Of(blob);
   try { await window.Capacitor.nativePromise('Quaderno', 'share', { name, data }); }
   catch (e) { toast('Condivisione non riuscita: ' + (e.message || e)); }
 }
