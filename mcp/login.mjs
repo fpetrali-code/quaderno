@@ -1,4 +1,4 @@
-// Collega il connettore al tuo account Quaderno: chiede email e password una volta e salva solo la sessione.
+// Collega il connettore al tuo account GrafiteNote: chiede email e password una volta e salva solo la sessione.
 // Uso: node login.mjs        Per scollegare: node login.mjs esci
 import { createInterface } from 'node:readline/promises';
 import { stdin, stdout } from 'node:process';
@@ -11,7 +11,7 @@ if (process.argv[2] === 'esci') {
 }
 
 const rl = createInterface({ input: stdin, output: stdout });
-const email = (await rl.question('Email dell\'account Quaderno: ')).trim();
+const email = (await rl.question('Email dell\'account GrafiteNote: ')).trim();
 // la password non viene mostrata mentre la scrivi
 const write = rl._writeToOutput;
 rl._writeToOutput = s => write.call(rl, s.includes('Password') ? s : '');

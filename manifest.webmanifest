@@ -1,6 +1,6 @@
 {
-  "name": "Quaderno",
-  "short_name": "Quaderno",
+  "name": "GrafiteNote",
+  "short_name": "GrafiteNote",
   "description": "Appunti a mano su iPad, sincronizzati con Mac e PC",
   "lang": "it",
   "start_url": "./",

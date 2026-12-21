@@ -21,6 +21,6 @@ export const sb = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
 
 export async function me() {
   const { data } = await sb.auth.getUser();
-  if (!data?.user) throw new Error('Connettore non collegato: esegui "node login.mjs" nella cartella mcp di Quaderno.');
+  if (!data?.user) throw new Error('Connettore non collegato: esegui "node login.mjs" nella cartella mcp di GrafiteNote.');
   return data.user;
 }

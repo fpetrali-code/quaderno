@@ -16,4 +16,4 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404).end('non trovato');
   }
-}).listen(port, () => console.log(`Quaderno su http://localhost:${port}`));
+}).listen(port, () => console.log(`GrafiteNote su http://localhost:${port}`));

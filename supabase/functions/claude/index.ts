@@ -21,11 +21,11 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Usa POST" }, 405);
 
-  // solo chi ha un account Quaderno: le chiamate costano
+  // solo chi ha un account GrafiteNote: le chiamate costano
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer /, "");
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY") ?? req.headers.get("apikey") ?? "");
   const { data: auth } = await sb.auth.getUser(token);
-  if (!auth?.user) return json({ error: "Accedi a Quaderno per usare Claude" }, 401);
+  if (!auth?.user) return json({ error: "Accedi a GrafiteNote per usare Claude" }, 401);
   if (!Deno.env.get("ANTHROPIC_API_KEY")) return json({ error: "Chiave di Claude non configurata: aggiungi ANTHROPIC_API_KEY nei secret delle Edge Functions" }, 503);
 
   let body;

@@ -1,4 +1,4 @@
-# Quaderno
+# GrafiteNote
 
 App gratuita per prendere appunti a mano su iPad con Apple Pencil. Le note si vedono e si modificano anche da Mac e PC, nel browser. È una web app: si installa sull'iPad dalla schermata Home, funziona offline e si sincronizza quando c'è rete.
 

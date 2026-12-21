@@ -1,6 +1,6 @@
 {
-  "appId": "io.github.fpetralicode.quaderno",
-  "appName": "Quaderno",
+  "appId": "io.github.fpetralicode.grafitenote",
+  "appName": "GrafiteNote",
   "webDir": "www",
   "ios": { "contentInset": "never", "backgroundColor": "#f2f2f7" }
 }

@@ -180,7 +180,7 @@ async function openShare(n) {
 }
 
 async function refreshShares(msg = '') {
-  $('#sharenb-status').textContent = msg || `Chi riceve "${shareNb.title}" lo vede e lo modifica con il suo account Quaderno.`;
+  $('#sharenb-status').textContent = msg || `Chi riceve "${shareNb.title}" lo vede e lo modifica con il suo account GrafiteNote.`;
   try {
     const list = await sync.sharesOf(shareNb.id);
     $('#sharenb-list').innerHTML = list.map(s => `<li>${esc(s.email)} <button type="button" data-u="${s.user_id}">Togli</button></li>`).join('');

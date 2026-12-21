@@ -1,4 +1,4 @@
-// Connettore Quaderno per Claude (MCP, stdio): elenca, legge, cerca e crea quaderni con il tuo account.
+// Connettore GrafiteNote per Claude (MCP, stdio): elenca, legge, cerca e crea quaderni con il tuo account.
 // stdout porta solo i messaggi MCP: qualsiasi log delle librerie va su stderr.
 console.log = console.info = console.warn = console.error;
 
@@ -42,7 +42,7 @@ const server = new McpServer({ name: 'quaderno', version: '1.0.0' });
 
 server.registerTool('elenca_quaderni', {
   title: 'Elenca quaderni',
-  description: 'Elenca i quaderni di Quaderno (i propri e quelli condivisi), con id, cartella, numero di pagine e ultima modifica. Filtri facoltativi per cartella e per data di modifica.',
+  description: 'Elenca i quaderni di GrafiteNote (i propri e quelli condivisi), con id, cartella, numero di pagine e ultima modifica. Filtri facoltativi per cartella e per data di modifica.',
   inputSchema: {
     cartella: z.string().optional().describe('Solo i quaderni di questa cartella'),
     modificati_dal: z.string().optional().describe('Data o data e ora ISO, es. 2026-12-21: solo i quaderni con pagine modificate da allora'),

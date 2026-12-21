@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>it</string>
 	<key>CFBundleDisplayName</key>
-        <string>Quaderno</string>
+        <string>GrafiteNote</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -47,11 +47,11 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Quaderno usa il microfono per registrare l'audio mentre prendi appunti.</string>
+	<string>GrafiteNote usa il microfono per registrare l'audio mentre prendi appunti.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Quaderno usa la fotocamera per inserire foto e scansioni nelle pagine.</string>
+	<string>GrafiteNote usa la fotocamera per inserire foto e scansioni nelle pagine.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Quaderno salva nella libreria le immagini che esporti.</string>
+	<string>GrafiteNote salva nella libreria le immagini che esporti.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
