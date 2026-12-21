@@ -70,6 +70,15 @@ Con il piano gratuito di GitHub il repository deve essere pubblico: si vede il c
 
 Ricarica i file modificati sul repository. I dispositivi prendono la nuova versione alla seconda apertura (la prima scarica l'aggiornamento in background).
 
+## App per iPad
+
+La cartella `ios` è la stessa app impacchettata con Capacitor 9, con in più il foglio di condivisione nativo e il doppio tocco (o la pressione laterale) della Apple Pencil, che segue la scelta fatta in Impostazioni > Apple Pencil.
+
+- `npm run ios` copia i file web in `www/` e aggiorna il progetto Xcode (serve Node 24).
+- A ogni push GitHub la compila su un Mac in cloud (`.github/workflows/ios.yml`).
+- `node scripts/icons.mjs` rigenera le icone da `icons/src/`.
+- Per installarla su iPad serve un account Apple Developer (99 € l'anno) e l'invio a TestFlight.
+
 ## Claude
 
 ### Pulsante Claude nell'app
