@@ -1,3 +1,4 @@
+import { A4, PAPERS, PAPER_TONES, PAPER_COLOR, HOLE_COLOR, paperMarks, holeMarks } from './ink.js';
 // Piccoli aiuti di interfaccia condivisi tra libreria ed editor.
 export const $ = (s, el = document) => el.querySelector(s);
 export const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -64,4 +65,32 @@ function download(blob, name) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+
+// Anteprima di un modello di carta, dagli stessi segni usati in pagina e nel PDF.
+export function paperSvg(kind, pc, holes, [w, h] = A4) {
+  const { L, D, C } = paperMarks(kind, w, h);
+  const d = L.map(([a, b, c, e]) => `M${a} ${b}L${c} ${e}`).join('') +
+    C.map(([x, y, r]) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true"><rect width="${w}" height="${h}" fill="${pc || '#fff'}"/>` +
+    `<path d="${d}" stroke="${PAPER_COLOR}" stroke-width="5" fill="none"/><g fill="${PAPER_COLOR}">${D.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4"/>`).join('')}</g>` +
+    (holes ? holeMarks(h).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="9" fill="${HOLE_COLOR}" stroke="${PAPER_COLOR}" stroke-width="3"/>`).join('') : '') + '</svg>';
+}
+
+// Scelta di modello, colore e fori dentro un <form>: i campi paper, pc, holes si leggono con FormData.
+export function paperPicker(el, sel = {}) {
+  const v = { paper: 'lines', pc: '', holes: false, size: A4, ...sel };
+  el.innerHTML = `<div class="paper-grid">${Object.entries(PAPERS).map(([k, label]) =>
+    `<label class="paper-opt"><input type="radio" name="paper" value="${k}"${k === v.paper ? ' checked' : ''}><span class="paper-prev" data-k="${k}"></span>${label}</label>`).join('')}</div>
+    <div class="paper-row"><span>Colore</span>${Object.entries(PAPER_TONES).map(([c, label]) =>
+    `<label class="tone" title="${label}"><input type="radio" name="pc" value="${c}" aria-label="Carta ${label.toLowerCase()}"${c === v.pc ? ' checked' : ''}><span style="background:${c || '#fff'}"></span></label>`).join('')}
+    <label class="holes"><input type="checkbox" name="holes"${v.holes ? ' checked' : ''}> Fori ad anelli</label></div>`;
+  const draw = () => el.querySelectorAll('.paper-prev').forEach(s => (s.innerHTML = paperSvg(s.dataset.k, v.pc, v.holes, v.size)));
+  el.onchange = e => {
+    if (e.target.name === 'pc') v.pc = e.target.value;
+    else if (e.target.name === 'holes') v.holes = e.target.checked;
+    else return;
+    draw();
+  };
+  draw();
 }

@@ -46,6 +46,9 @@ create trigger pages_touch before insert or update on public.pages for each row 
 -- già creato basta rieseguire tutto il file.
 alter table public.notebooks add column if not exists files jsonb not null default '[]';
 alter table public.pages add column if not exists pf text;
+-- colore della carta e fori ad anelli (null = carta bianca, senza fori)
+alter table public.pages add column if not exists pc text;
+alter table public.pages add column if not exists holes boolean;
 
 -- Quaderni condivisi: il proprietario resta chi l'ha creato, gli invitati leggono e scrivono.
 create table if not exists public.shares (

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  outline, svgPath, addPoint, bbox, hitStroke, inPoly, lassoPick, transform, shapePoints, wrapText, paperMarks, A4,
+  outline, svgPath, addPoint, bbox, hitStroke, inPoly, lassoPick, transform, shapePoints, wrapText, paperMarks, holeMarks, PAPERS, A4,
 } from '../js/ink.js';
 import { afterPush, takeRemote } from '../js/sync.js';
 import { exportPdf } from '../js/pdfdoc.js';
@@ -63,13 +63,19 @@ test('a capo automatico rispetta la larghezza e gli invii', () => {
   assert.deepEqual(lines, ['uno due', 'tre', 'quattro']);
 });
 
-test('carte: righe, quadretti e puntini dentro la pagina', () => {
-  for (const k of ['lines', 'grid', 'dots']) {
-    const { L, D } = paperMarks(k, ...A4);
-    assert.ok(L.length + D.length > 10, k);
-    assert.ok([...L.flat(), ...D.flat()].every(v => v >= 0 && v <= A4[1]));
+test('carte e modelli: tutti i segni dentro la pagina, in verticale e in orizzontale', () => {
+  for (const [w, h] of [A4, [A4[1], A4[0]]]) {
+    for (const k of Object.keys(PAPERS).filter(k => k !== 'blank')) {
+      const { L, D, C, T } = paperMarks(k, w, h);
+      assert.ok(L.length + D.length + C.length > 10, k);
+      const xs = [...L.flatMap(l => [l[0], l[2]]), ...D.map(d => d[0]), ...C.flatMap(c => [c[0] - c[2], c[0] + c[2]]), ...T.map(x => x[0])];
+      const ys = [...L.flatMap(l => [l[1], l[3]]), ...D.map(d => d[1]), ...C.flatMap(c => [c[1] - c[2], c[1] + c[2]]), ...T.map(x => x[1])];
+      assert.ok(xs.every(v => v >= 0 && v <= w) && ys.every(v => v >= 0 && v <= h), k + ' ' + w);
+    }
+    assert.ok(holeMarks(h).every(([x, y]) => x > 0 && y > 6 && y < h - 6));
   }
   assert.equal(paperMarks('blank', ...A4).L.length, 0);
+  assert.deepEqual(paperMarks('cornell', ...A4).T.map(x => x[2]), ['Titolo e data', 'Parole chiave e domande', 'Appunti', 'Riassunto']);
 });
 
 test('sync: dopo il push resta dirty se la pagina è cambiata nel frattempo', () => {

@@ -2,10 +2,10 @@
 import * as db from './db.js';
 import * as sync from './sync.js';
 import * as editor from './editor.js';
-import { uid, A4, PAPERS } from './ink.js';
+import { uid, A4 } from './ink.js';
 import { pdfPageSizes } from './pdfdoc.js';
 import { unzip, imagePages, toPdf } from './importers.js';
-import { $, esc, menu, toast } from './ui.js';
+import { $, esc, menu, toast, paperPicker } from './ui.js';
 
 let folder = '', me = null; // me = id dell'utente collegato
 const SHARED = 'Condivisi con me';
@@ -65,9 +65,9 @@ async function saveNb(n) {
   renderLib();
 }
 
-async function createNotebook(title, paper, [w, h]) {
+async function createNotebook(title, { bg: paper, pc, holes }, [w, h]) {
   const id = uid();
-  const p = { id: uid(), nb: id, bg: paper, pp: null, w, h, items: [], deleted: false, dirty: true, rev: 1 };
+  const p = { id: uid(), nb: id, bg: paper, pc, holes, pp: null, w, h, items: [], deleted: false, dirty: true, rev: 1 };
   const n = { id, title, folder, paper, pdf: false, pages: [p.id], created: new Date().toISOString(), deleted: false, dirty: true, rev: 1 };
   await db.put('pages', p);
   await db.put('notebooks', n);
@@ -218,10 +218,9 @@ $('#dlg-new').addEventListener('close', () => {
   if (dlg.returnValue !== 'ok') return;
   const fd = new FormData(dlg.querySelector('form'));
   const size = fd.get('size') === 'land' ? [A4[1], A4[0]] : A4;
-  createNotebook(fd.get('title').trim() || 'Quaderno', fd.get('paper'), size);
+  createNotebook(fd.get('title').trim() || 'Quaderno', { bg: fd.get('paper'), pc: fd.get('pc') || '', holes: fd.get('holes') === 'on' }, size);
 });
-$('#paper-options').innerHTML = Object.entries(PAPERS).map(([k, label], i) =>
-  `<label class="paper-opt"><input type="radio" name="paper" value="${k}"${i === 1 ? ' checked' : ''}><span class="paper-prev p-${k}"></span>${label}</label>`).join('');
+paperPicker($('#paper-options'));
 
 // ---------- account e stato sync ----------
 

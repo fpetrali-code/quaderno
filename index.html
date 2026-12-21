@@ -77,11 +77,19 @@
   <form method="dialog">
     <h2>Nuovo quaderno</h2>
     <label class="field">Nome <input name="title" required maxlength="120"></label>
-    <fieldset><legend>Carta</legend><div id="paper-options"></div></fieldset>
+    <fieldset><legend>Modello di pagina</legend><div id="paper-options"></div></fieldset>
     <label class="field">Formato
       <select name="size"><option value="port">A4 verticale</option><option value="land">A4 orizzontale</option></select>
     </label>
     <div class="actions"><button value="cancel" formnovalidate>Annulla</button><button value="ok" class="primary">Crea</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-paper">
+  <form method="dialog">
+    <h2>Modello di pagina</h2>
+    <div id="paper-pick"></div>
+    <div class="actions"><button value="cancel" formnovalidate>Annulla</button><button value="change" id="paper-change">Cambia questa pagina</button><button value="add" class="primary">Aggiungi pagina</button></div>
   </form>
 </dialog>
 

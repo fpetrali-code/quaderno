@@ -6,7 +6,9 @@ Costi: zero. Il codice gira su un hosting statico gratuito (GitHub Pages o Cloud
 
 ## Cosa fa
 
-- Quaderni con carta bianca, a righe, a quadretti o a puntini, A4 verticale o orizzontale
+- Quaderni A4 verticali o orizzontali con 13 modelli di pagina: bianca, righe, quadretti, puntini, Cornell (parole chiave a sinistra, appunti a destra, riassunto in basso), a punti (righe con rientri), mappa mentale, tabella, frasi numerate, riquadri, a flusso, lista attività, pentagramma
+- Colore della carta (bianca, avorio, gialla, azzurra, verde, rosa, grigia) e fori ad anelli sul margine
+- Ogni pagina ha il suo modello: "Aggiungi pagina" → "Scegli modello…" per una pagina nuova o per cambiare quella corrente
 - Penna sensibile alla pressione, evidenziatore trasparente, 8 colori più un selettore libero, spessore regolabile
 - Gomma (cancella il tratto intero)
 - Forme dritte: linea, freccia, rettangolo, ellisse
@@ -79,7 +81,7 @@ Ricarica i file modificati sul repository. I dispositivi prendono la nuova versi
 - Su iPad la registrazione si ferma se l'app va in background o lo schermo si blocca.
 - Quaderni condivisi: se tu e l'altra persona scrivete sulla stessa pagina nello stesso momento, resta l'ultima versione salvata.
 - Piano gratuito Supabase: 500 MB di database e 1 GB di file. I progetti gratuiti vanno in pausa dopo una settimana senza uso: si riattivano dalla dashboard, le note restano.
-- Non ci sono ancora: riconoscimento e ricerca della scrittura a mano, modelli di pagina oltre alle quattro carte, audio legato ai tratti scritti durante la registrazione.
+- Non ci sono ancora: riconoscimento e ricerca della scrittura a mano, modelli creati da te (planner, calendari), carta scura, audio legato ai tratti scritti durante la registrazione.
 
 ## Per sviluppatori
 

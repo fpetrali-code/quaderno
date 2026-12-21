@@ -5,7 +5,14 @@ export const uid = () => crypto.randomUUID();
 export const A4 = [595, 842];
 export const HL_ALPHA = 0.35;
 export const PAPER_COLOR = '#c5cfdc';
-export const PAPERS = { blank: 'Bianca', lines: 'Righe', grid: 'Quadretti', dots: 'Puntini' };
+export const LABEL_COLOR = '#9aa6b6';
+export const HOLE_COLOR = '#d9d6cf';
+export const PAPERS = {
+  blank: 'Bianca', lines: 'Righe', grid: 'Quadretti', dots: 'Puntini', cornell: 'Cornell', outline: 'A punti',
+  mapping: 'Mappa mentale', charting: 'Tabella', sentence: 'Frasi numerate', boxing: 'Riquadri', flow: 'A flusso',
+  todo: 'Lista attività', staff: 'Pentagramma',
+};
+export const PAPER_TONES = { '': 'Bianca', '#fbf6e9': 'Avorio', '#fff6c7': 'Gialla', '#e8f1fb': 'Azzurra', '#eaf6e4': 'Verde', '#fbe9ee': 'Rosa', '#ededed': 'Grigia' };
 
 // Elementi di una pagina (unità = punti PDF, y verso il basso):
 //   tratto {i, t:'pen'|'hl'|'shape', c, w, p:[x,y,pressione, ...]}
@@ -48,15 +55,79 @@ export function addPoint(s, x, y, pr) {
   p.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10, Math.round(pr * 100) / 100);
 }
 
+const rule = (L, x0, x1, y0, y1, sp = 26) => { for (let y = y0; y < y1; y += sp) L.push([x0, y, x1, y]); };
+const box = (L, x0, y0, x1, y1) => L.push([x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]);
+
+// Segni della carta in coordinate pagina: L linee, D punti, C cerchi [x, y, raggio], T etichette [x, y, testo].
 export function paperMarks(kind, w, h) {
-  const L = [], D = [], s = 20;
-  if (kind === 'lines') for (let y = 80; y < h - 30; y += 26) L.push([36, y, w - 36, y]);
-  if (kind === 'grid') {
-    for (let x = s; x < w; x += s) L.push([x, 0, x, h]);
-    for (let y = s; y < h; y += s) L.push([0, y, w, y]);
+  const L = [], D = [], C = [], T = [], M = 36, wide = w > h;
+  const dots = (sp, y0 = sp, keep = () => true) => {
+    for (let x = sp; x < w; x += sp) for (let y = y0; y < h; y += sp) if (keep(x, y)) D.push([x, y]);
+  };
+  switch (kind) {
+    case 'lines': rule(L, M, w - M, 80, h - 30); break;
+    case 'grid':
+      for (let x = 20; x < w; x += 20) L.push([x, 0, x, h]);
+      for (let y = 20; y < h; y += 20) L.push([0, y, w, y]);
+      break;
+    case 'dots': dots(20); break;
+    case 'cornell': {
+      const cue = M + Math.round((w - 2 * M) * 0.3), sum = Math.round(h * 0.78);
+      L.push([M, 70, w - M, 70], [cue, 70, cue, sum], [M, sum, w - M, sum]);
+      rule(L, M, w - M, 106, sum - 6);
+      rule(L, M, w - M, sum + 40, h - 30);
+      T.push([M, 62, 'Titolo e data'], [M + 2, 88, 'Parole chiave e domande'], [cue + 6, 88, 'Appunti'], [M + 2, sum + 18, 'Riassunto']);
+      break;
+    }
+    case 'outline':
+      rule(L, M, w - M, 80, h - 30);
+      for (const x of [M + 28, M + 56, M + 84]) L.push([x, 56, x, h - 30]);
+      break;
+    case 'mapping': {
+      const r = 64;
+      dots(30, 30, (x, y) => Math.hypot(x - w / 2, y - h / 2) > r + 10);
+      C.push([w / 2, h / 2, r]);
+      break;
+    }
+    case 'charting': {
+      const cols = wide ? 4 : 3, top = 60, bot = h - 36;
+      box(L, M, top, w - M, bot);
+      L.push([M, top + 32, w - M, top + 32]);
+      for (let i = 1; i < cols; i++) { const x = M + (w - 2 * M) * i / cols; L.push([x, top, x, bot]); }
+      rule(L, M, w - M, top + 58, bot - 4);
+      break;
+    }
+    case 'sentence': {
+      L.push([M + 26, 56, M + 26, h - 30]);
+      let n = 1;
+      for (let y = 80; y < h - 30; y += 26) { L.push([M, y, w - M, y]); T.push([M + 2, y - 7, String(n++)]); }
+      break;
+    }
+    case 'boxing': {
+      const cols = wide ? 3 : 2, rows = wide ? 2 : 3, g = 14, top = 56;
+      const bw = (w - 2 * M - g * (cols - 1)) / cols, bh = (h - top - M - g * (rows - 1)) / rows;
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const x0 = M + c * (bw + g), y0 = top + r * (bh + g);
+        box(L, x0, y0, x0 + bw, y0 + bh);
+        L.push([x0, y0 + 28, x0 + bw, y0 + 28]);
+      }
+      break;
+    }
+    case 'flow': L.push([M, 70, w - M, 70]); dots(28, 98); break;
+    case 'todo':
+      for (let y = 80; y < h - 30; y += 30) { box(L, M, y - 13, M + 12, y - 1); L.push([M + 22, y, w - M, y]); }
+      break;
+    case 'staff':
+      for (let y = 90; y + 28 < h - 30; y += 70) for (let i = 0; i < 5; i++) L.push([M, y + i * 7, w - M, y + i * 7]);
+      break;
   }
-  if (kind === 'dots') for (let x = s; x < w; x += s) for (let y = s; y < h; y += s) D.push([x, y]);
-  return { L, D };
+  return { L, D, C, T };
+}
+
+// Fori ad anelli sul margine sinistro: 4 fori a 80 mm, più vicini se la pagina è bassa.
+export function holeMarks(h) {
+  const g = Math.min(227, (h - 80) / 3);
+  return [-1.5, -0.5, 0.5, 1.5].map(k => [18, h / 2 + k * g]);
 }
 
 export function bbox(it) {

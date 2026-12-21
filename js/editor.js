@@ -2,12 +2,12 @@
 import * as db from './db.js';
 import * as sync from './sync.js';
 import {
-  uid, A4, HL_ALPHA, PAPER_COLOR, PAPERS, outline, svgPath, addPoint, paperMarks,
+  uid, A4, HL_ALPHA, PAPER_COLOR, LABEL_COLOR, HOLE_COLOR, holeMarks, outline, svgPath, addPoint, paperMarks,
   bbox, unionBox, inBox, hitStroke, lassoPick, transform, shapePoints, wrapText,
 } from './ink.js';
 import { loadPdf, renderPdfPage, exportPdf, pdfPageSizes } from './pdfdoc.js';
 import { imageData, imagePages, toPdf } from './importers.js';
-import { $, esc, menu, toast, deliverFile, safeName } from './ui.js';
+import { $, esc, menu, toast, deliverFile, safeName, paperPicker } from './ui.js';
 
 const MAX_PX = 6e6; // pixel massimi per canvas: Safari su iPad ha un tetto alla memoria totale dei canvas
 const COLORS = ['#1f2937', '#2563eb', '#dc2626', '#16a34a', '#ea580c', '#7c3aed', '#facc15', '#22d3ee'];
@@ -175,15 +175,28 @@ function paint(id) {
 }
 
 function drawPaper(ctx, p) {
-  const { L, D } = paperMarks(p.bg, p.w, p.h);
+  if (p.pc) { ctx.fillStyle = p.pc; ctx.fillRect(0, 0, p.w, p.h); }
+  const { L, D, C, T } = paperMarks(p.bg, p.w, p.h);
   ctx.strokeStyle = ctx.fillStyle = PAPER_COLOR;
   ctx.lineWidth = 0.6;
   ctx.beginPath();
   for (const [a, b, c, d] of L) { ctx.moveTo(a, b); ctx.lineTo(c, d); }
+  for (const [x, y, r] of C) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7); }
   ctx.stroke();
   ctx.beginPath();
   for (const [x, y] of D) { ctx.moveTo(x + 0.9, y); ctx.arc(x, y, 0.9, 0, 7); }
   ctx.fill();
+  ctx.fillStyle = LABEL_COLOR;
+  ctx.font = `9px ${FONT}`;
+  ctx.textBaseline = 'alphabetic';
+  for (const [x, y, t] of T) ctx.fillText(t, x, y);
+  if (p.holes) {
+    ctx.fillStyle = HOLE_COLOR;
+    ctx.beginPath();
+    for (const [x, y] of holeMarks(p.h)) { ctx.moveTo(x + 6, y); ctx.arc(x, y, 6, 0, 7); }
+    ctx.fill();
+    ctx.stroke();
+  }
 }
 
 function paintInk(id, skip) {
@@ -581,9 +594,10 @@ function newPage(bg, ref, items = [], pp = null) {
   return { id: uid(), nb: nb.id, bg, pp, w: ref?.w || A4[0], h: ref?.h || A4[1], items, deleted: false, dirty: true, rev: 0 };
 }
 
-async function addPage(bg) {
+// look: { bg, pc, holes }: modello, colore della carta, fori ad anelli
+async function addPage(look) {
   const ref = pages[currentIdx()];
-  const p = newPage(bg, ref?.bg === 'pdf' ? null : ref);
+  const p = { ...newPage(look.bg, ref?.bg === 'pdf' ? null : ref), pc: look.pc || '', holes: !!look.holes };
   nb.pages.splice(ref ? nb.pages.indexOf(ref.id) + 1 : nb.pages.length, 0, p.id);
   await savePage(p);
   await saveNb();
@@ -600,7 +614,7 @@ async function pageAction(a, id) {
     if (j < 0 || j >= nb.pages.length) return;
     [nb.pages[i], nb.pages[j]] = [nb.pages[j], nb.pages[i]];
   } else if (a === 'dup') {
-    const np = { ...newPage(p.bg, p, p.items, p.pp), pf: p.pf };
+    const np = { ...newPage(p.bg, p, p.items, p.pp), pf: p.pf, pc: p.pc, holes: p.holes };
     nb.pages.splice(i + 1, 0, np.id);
     await savePage(np);
   } else if (a === 'del') {
@@ -774,10 +788,32 @@ $('#ed-zoomout').onclick = () => setZoom(zoom / 1.25);
 $('#ed-finger').onclick = () => { st.finger = !st.finger; saveSt(); syncToolbar(); toast(st.finger ? 'Disegno col dito attivo: due dita per scorrere' : 'Col dito ora scorri, scrivi con la matita'); };
 $('#ed-img').onclick = () => $('#file-img').click();
 $('#file-img').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) insertImage(f).catch(err => toast('Immagine non leggibile: ' + err.message)); };
+const lookOf = p => (p && p.bg !== 'pdf' ? { bg: p.bg, pc: p.pc || '', holes: !!p.holes } : { bg: nb.paper && nb.paper !== 'pdf' ? nb.paper : 'blank', pc: '', holes: false });
 $('#ed-addpage').onclick = e => menu(e.currentTarget, [
-  ...Object.entries(PAPERS).map(([k, label]) => [`Pagina ${label.toLowerCase()}`, () => addPage(k)]),
+  ['Pagina come questa', () => addPage(lookOf(pages[currentIdx()]))],
+  ['Scegli modello…', openPaperDlg],
   ['Da immagini, PDF, Word o PowerPoint…', () => $('#file-pages').click()],
 ]);
+
+function openPaperDlg() {
+  const p = pages[currentIdx()], dlg = $('#dlg-paper');
+  paperPicker($('#paper-pick'), { ...lookOf(p), paper: lookOf(p).bg, size: p && p.bg !== 'pdf' ? [p.w, p.h] : A4 });
+  $('#paper-change').hidden = !p || p.bg === 'pdf';
+  dlg.showModal();
+}
+$('#dlg-paper').addEventListener('close', async () => {
+  const dlg = $('#dlg-paper'), v = dlg.returnValue;
+  if (v !== 'add' && v !== 'change') return;
+  const fd = new FormData(dlg.querySelector('form'));
+  const look = { bg: fd.get('paper'), pc: fd.get('pc') || '', holes: fd.get('holes') === 'on' };
+  if (v === 'add') return addPage(look);
+  const p = pages[currentIdx()];
+  if (!p || p.bg === 'pdf') return;
+  Object.assign(p, look);
+  await savePage(p);
+  paint(p.id);
+  if (!panelEl.hidden) renderPanel();
+});
 $('#file-pages').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length && nb) addPagesFrom(fs); };
 $('#ed-panel-btn').onclick = () => {
   panelEl.hidden = !panelEl.hidden;

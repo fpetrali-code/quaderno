@@ -1,5 +1,5 @@
 // PDF: lettura e disegno con pdf.js, export con pdf-lib. Caricati solo quando servono.
-import { paperMarks, PAPER_COLOR, outline, svgPath, HL_ALPHA, wrapText } from './ink.js';
+import { paperMarks, holeMarks, PAPER_COLOR, LABEL_COLOR, HOLE_COLOR, outline, svgPath, HL_ALPHA, wrapText } from './ink.js';
 
 let lib;
 async function pdfjs() {
@@ -73,9 +73,13 @@ export async function exportPdf(pages, getBlob) {
       top = cb.y + cb.height;
     } else {
       page = out.addPage([p.w, p.h]);
-      const { L, D } = paperMarks(p.bg, p.w, p.h), color = rgbOf(rgb, PAPER_COLOR);
+      if (p.pc) page.drawRectangle({ x: 0, y: 0, width: p.w, height: p.h, color: rgbOf(rgb, p.pc) });
+      const { L, D, C, T } = paperMarks(p.bg, p.w, p.h), color = rgbOf(rgb, PAPER_COLOR);
       for (const [a, b, c, d] of L) page.drawLine({ start: { x: a, y: p.h - b }, end: { x: c, y: p.h - d }, thickness: 0.6, color });
       for (const [x, y] of D) page.drawCircle({ x, y: p.h - y, size: 0.9, color });
+      for (const [x, y, r] of C) page.drawCircle({ x, y: p.h - y, size: r, borderColor: color, borderWidth: 0.6 });
+      for (const [x, y, t] of T) page.drawText(t, { x, y: p.h - y, size: 9, font, color: rgbOf(rgb, LABEL_COLOR) });
+      if (p.holes) for (const [x, y] of holeMarks(p.h)) page.drawCircle({ x, y: p.h - y, size: 6, color: rgbOf(rgb, HOLE_COLOR), borderColor: color, borderWidth: 0.6 });
     }
     for (const it of p.items) {
       if (it.p) {
