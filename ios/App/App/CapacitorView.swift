@@ -2,6 +2,11 @@ import SwiftUI
 import UIKit
 import Capacitor
 import Speech
+import Vision
+import Translation
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 
 public struct CapacitorView: UIViewControllerRepresentable {
     public func makeUIViewController(context: Context) -> CAPBridgeViewController {
@@ -11,7 +16,7 @@ public struct CapacitorView: UIViewControllerRepresentable {
     public func updateUIViewController(_ vc: CAPBridgeViewController, context: Context) {}
 }
 
-// Il codice nativo di Quaderno: condivisione dei file e comandi della Apple Pencil.
+// Il codice nativo di GrafiteNote: condivisione, Apple Pencil, trascrizione, lettura della scrittura, traduzione e Apple Intelligence.
 // Sta in questo file perché è già nel progetto Xcode (un file nuovo andrebbe aggiunto a project.pbxproj).
 class QuadernoViewController: CAPBridgeViewController, UIPencilInteractionDelegate {
     override func capacitorDidLoad() {
@@ -57,7 +62,11 @@ public class QuadernoPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "speechLocales", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "transcribe", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "transcribe", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "aiStatus", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "readText", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "ask", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "translate", returnType: CAPPluginReturnPromise)
     ]
 
     @objc func share(_ call: CAPPluginCall) {
@@ -128,6 +137,106 @@ public class QuadernoPlugin: CAPPlugin, CAPBridgedPlugin {
                     }
                 }
             }
+        }
+    }
+
+    // Cosa offre questo iPad: llm = Apple Intelligence attiva (iPadOS 26, chip M1/A17 Pro o successivi), translate = traduttore di sistema (iPadOS 18).
+    @objc func aiStatus(_ call: CAPPluginCall) {
+        var llm = false, translate = false
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) { llm = SystemLanguageModel.default.isAvailable }
+        #endif
+        if #available(iOS 18.0, *) { translate = true }
+        call.resolve(["llm": llm, "translate": translate])
+    }
+
+    // Legge il testo (anche scritto a mano) da immagini JPEG in base64, una stringa per immagine. Tutto sul dispositivo.
+    @objc func readText(_ call: CAPPluginCall) {
+        let images = call.getArray("images", String.self) ?? []
+        DispatchQueue.global(qos: .userInitiated).async {
+            let pages = images.map { b64 -> String in
+                guard let data = Data(base64Encoded: b64), let cg = UIImage(data: data)?.cgImage else { return "" }
+                let req = VNRecognizeTextRequest()
+                req.recognitionLevel = .accurate
+                req.usesLanguageCorrection = true
+                req.recognitionLanguages = ["it-IT", "en-US"]
+                try? VNImageRequestHandler(cgImage: cg).perform([req])
+                return (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+            }
+            call.resolve(["pages": pages])
+        }
+    }
+
+    // Riassunto o risposta a una domanda con il modello di Apple Intelligence, sul dispositivo.
+    @objc func ask(_ call: CAPPluginCall) {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            let istruzioni = [
+                "riassunto": "Riassumi in italiano questi appunti. Usa punti elenco brevi, tieni nomi, date e numeri. Non inventare ciò che non c'è.",
+                "domanda": "Rispondi in italiano alla domanda usando solo questi appunti. Se la risposta non c'è, dillo."
+            ]
+            guard let azione = call.getString("azione"), let istr = istruzioni[azione] else { return call.reject("azione sconosciuta") }
+            // shortcut: il modello di Apple legge circa 4000 token in tutto, quindi taglio gli appunti a 6000 caratteri; per quaderni lunghi servirebbe riassumere a blocchi.
+            var testo = call.getString("testo") ?? ""
+            let cut = testo.count > 6000
+            if cut { testo = String(testo.prefix(6000)) }
+            let domanda = call.getString("domanda") ?? ""
+            Task {
+                do {
+                    let session = LanguageModelSession(instructions: istr)
+                    let r = try await session.respond(to: domanda.isEmpty ? "Appunti:\n\(testo)" : "Domanda: \(domanda)\n\nAppunti:\n\(testo)")
+                    call.resolve(["text": r.content, "cut": cut])
+                } catch {
+                    call.reject("Apple Intelligence non ha risposto: \(error.localizedDescription)")
+                }
+            }
+            return
+        }
+        #endif
+        call.reject("Apple Intelligence non è disponibile su questo iPad")
+    }
+
+    // Traduce in italiano con il traduttore di sistema. La prima volta per una lingua iPadOS chiede di scaricarla.
+    @objc func translate(_ call: CAPPluginCall) {
+        guard #available(iOS 18.0, *) else { return call.reject("la traduzione richiede iPadOS 18 o successivo") }
+        guard let text = call.getString("text"), !text.isEmpty else { return call.reject("testo mancante") }
+        let from = Locale.Language(identifier: call.getString("from") ?? "en")
+        DispatchQueue.main.async { [weak self] in
+            guard let vc = self?.bridge?.viewController else { return call.reject("app non pronta") }
+            // il traduttore funziona solo dentro una vista SwiftUI: ne aggiungo una invisibile e la tolgo a lavoro finito
+            var host: UIHostingController<Traduttore>?
+            let view = Traduttore(config: .init(source: from, target: Locale.Language(identifier: "it")), testo: text) { out, err in
+                DispatchQueue.main.async {
+                    host?.willMove(toParent: nil)
+                    host?.view.removeFromSuperview()
+                    host?.removeFromParent()
+                    host = nil
+                    if let out = out { call.resolve(["text": out]) }
+                    else { call.reject("traduzione non riuscita: \(err?.localizedDescription ?? "errore sconosciuto")") }
+                }
+            }
+            let h = UIHostingController(rootView: view)
+            host = h
+            h.view.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+            h.view.backgroundColor = .clear
+            h.view.isUserInteractionEnabled = false
+            vc.addChild(h)
+            vc.view.addSubview(h.view)
+            h.didMove(toParent: vc)
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+struct Traduttore: View {
+    let config: TranslationSession.Configuration
+    let testo: String
+    let fine: (String?, Error?) -> Void
+
+    var body: some View {
+        Color.clear.translationTask(config) { session in
+            do { fine(try await session.translate(testo).targetText, nil) }
+            catch { fine(nil, error) }
         }
     }
 }

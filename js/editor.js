@@ -984,21 +984,23 @@ async function transcribe(nbId, f, blob) {
     if (!tx) return toast('Nessuna parola riconosciuta nella registrazione');
     await setFileMeta(nbId, f.id, { tx, txLang: l });
   }
-  // lingua diversa dall'italiano: traduzione con la funzione Claude, se configurata
+  // lingua diversa dall'italiano: traduzione con il traduttore di iPadOS
   if (!l.startsWith('it') && !txIt) {
     try {
-      txIt = (await sync.askClaude('traduci', [], '', tx)).testo || '';
+      txIt = (await native('translate', { text: tx, from: l })).text || '';
       if (txIt) await setFileMeta(nbId, f.id, { txIt });
-    } catch (e) { toast('Traduzione non riuscita: ' + e.message, 6000); }
+    } catch (e) { toast(String(e.message || e), 6000); }
   }
   if (nb?.id !== nbId) return toast('Trascrizione pronta: la trovi con "Trascrivi" negli allegati del quaderno', 5000);
   $('#dlg-files').close();
   await addTextPages(`Trascrizione · ${f.name.replace(/\.\w+$/, '')}\n\n${tx}${txIt ? `\n\nTraduzione in italiano\n\n${txIt}` : ''}`);
 }
 
-// ---------- Claude ----------
+// ---------- assistente (motori Apple sull'iPad, nessuna chiave) ----------
 
-// La pagina com'è a schermo (carta o PDF, tratti, testi, foto) in JPEG per Claude.
+const native = (method, args = {}) => window.Capacitor.nativePromise('Quaderno', method, args);
+
+// La pagina com'è a schermo (carta o PDF, tratti, testi, foto) in JPEG, da cui l'iPad legge il testo.
 async function pageImage(p) {
   const c = document.createElement('canvas'), q = Math.min(1.6, 1400 / Math.max(p.w, p.h)), ctx = c.getContext('2d');
   sizeCanvas(c, p, q);
@@ -1021,33 +1023,41 @@ async function pageImage(p) {
   return c.toDataURL('image/jpeg', 0.85);
 }
 
-let claudeText = '';
-async function claude(azione, which) {
+let assistText = '';
+async function assist(azione, which) {
   const list = which === 'all' ? pages.slice(0, 20) : [pages[currentIdx()]].filter(Boolean);
   if (!list.length) return;
   let domanda = '';
   if (azione === 'domanda') {
-    domanda = prompt('Cosa vuoi chiedere a Claude su questa pagina?') || '';
+    domanda = prompt('Cosa vuoi chiedere su questa pagina?') || '';
     if (!domanda.trim()) return;
   }
   const dlg = $('#dlg-claude'), out = $('#claude-out');
-  out.textContent = 'Claude sta leggendo…';
+  out.textContent = 'Lettura della pagina…';
   $('#claude-actions').hidden = true;
   dlg.showModal();
   try {
-    const imgs = [];
-    for (const p of list) imgs.push(await pageImage(p));
-    const r = await sync.askClaude(azione, imgs, domanda);
-    claudeText = r.testo || '';
-    out.textContent = claudeText + (r.troncato ? '\n\n(risposta interrotta perché troppo lunga)' : '');
-    $('#claude-actions').hidden = !claudeText;
+    const images = [];
+    for (const p of list) images.push((await pageImage(p)).split(',')[1]);
+    const testo = (await native('readText', { images })).pages.map(t => t.trim()).filter(Boolean).join('\n\n');
+    if (!testo) throw new Error('nessuna scritta riconosciuta');
+    let cut = false;
+    if (azione === 'trascrizione') assistText = testo;
+    else {
+      out.textContent = 'Apple Intelligence sta scrivendo…';
+      const r = await native('ask', { azione, testo, domanda });
+      assistText = r.text || '';
+      cut = r.cut;
+    }
+    out.textContent = assistText + (cut ? '\n\n(appunti lunghi: ho letto solo la prima parte)' : '');
+    $('#claude-actions').hidden = !assistText;
   } catch (err) {
-    out.textContent = 'Non è stato possibile chiedere a Claude: ' + err.message;
+    out.textContent = 'Non è stato possibile: ' + (err.message || err);
   }
-  if (which === 'all' && pages.length > 20) out.textContent += '\n\n(Claude ha letto solo le prime 20 pagine)';
+  if (which === 'all' && pages.length > 20) out.textContent += '\n\n(lette solo le prime 20 pagine)';
 }
 
-// Il testo di Claude come pagine nuove dopo quella corrente, una casella di testo per pagina.
+// Il testo dell'assistente o di una trascrizione come pagine nuove dopo quella corrente, una casella di testo per pagina.
 async function addTextPages(text) {
   const ref = pages[currentIdx()], base = ref && ref.bg !== 'pdf' ? ref : null;
   const w = base?.w || A4[0], h = base?.h || A4[1], s = 13, x = 48, y = 56, tw = w - 2 * x, per = Math.floor((h - y - 50) / (s * 1.25));
@@ -1069,11 +1079,20 @@ async function addTextPages(text) {
   toast(added.length > 1 ? `Aggiunte ${added.length} pagine` : 'Aggiunta una pagina');
 }
 
-$('#ed-claude').onclick = e => menu(e.currentTarget, [
-  ['Riassumi questa pagina', () => claude('riassunto')],
-  ['Trascrivi la scrittura a mano', () => claude('trascrizione')],
-  ['Riassumi tutto il quaderno', () => claude('riassunto', 'all')],
-  ['Fai una domanda su questa pagina…', () => claude('domanda')],
-]);
-$('#claude-copy').onclick = () => navigator.clipboard.writeText(claudeText).then(() => toast('Copiato'), () => toast('Copia non riuscita'));
-$('#claude-page').onclick = () => { $('#dlg-claude').close(); addTextPages(claudeText); };
+// Solo nell'app iPad: nel browser questi motori non ci sono (lì si usa il connettore per Claude Desktop).
+$('#ed-claude').hidden = !isNative;
+let aiStatus;
+$('#ed-claude').onclick = async e => {
+  const btn = e.currentTarget;
+  aiStatus ||= await native('aiStatus').catch(() => ({}));
+  menu(btn, [
+    ['Trascrivi la scrittura a mano', () => assist('trascrizione')],
+    ...(aiStatus.llm ? [
+      ['Riassumi questa pagina', () => assist('riassunto')],
+      ['Riassumi tutto il quaderno', () => assist('riassunto', 'all')],
+      ['Fai una domanda su questa pagina…', () => assist('domanda')],
+    ] : []),
+  ]);
+};
+$('#claude-copy').onclick = () => navigator.clipboard.writeText(assistText).then(() => toast('Copiato'), () => toast('Copia non riuscita'));
+$('#claude-page').onclick = () => { $('#dlg-claude').close(); addTextPages(assistText); };

@@ -79,18 +79,13 @@ La cartella `ios` è la stessa app impacchettata con Capacitor 9, con in più il
 - `node scripts/icons.mjs` rigenera le icone da `icons/src/`.
 - Per installarla su iPad serve un account Apple Developer (99 € l'anno) e l'invio a TestFlight.
 
+## Assistente nell'app iPad
+
+Nell'editor dell'app iPad, il pulsante con la stella trascrive la scrittura a mano in testo. Su iPad con Apple Intelligence (iPadOS 26, chip M1, A17 Pro o successivi) riassume anche la pagina o il quaderno (prime 20 pagine) e risponde a domande. Le trascrizioni delle registrazioni in un'altra lingua vengono tradotte in italiano dal traduttore di iPadOS (serve iPadOS 18; la prima volta per una lingua l'iPad chiede di scaricarla).
+
+Tutto gira sull'iPad con i motori di Apple: gratis, senza chiavi, le note non escono dal dispositivo. Nel browser il pulsante non c'è: lì si usa il connettore qui sotto.
+
 ## Claude
-
-### Pulsante Claude nell'app
-
-Nell'editor, il pulsante con la stella chiede a Claude di riassumere la pagina, trascrivere la scrittura a mano, riassumere tutto il quaderno (prime 20 pagine) o rispondere a una domanda. La risposta si copia o diventa una pagina nuova.
-
-Usa l'API di Anthropic, a pagamento a consumo: circa 1-2 centesimi a pagina con Claude Opus 5.5. Per attivarla:
-
-1. Crea una chiave su https://platform.claude.com (Settings > API keys) e aggiungi credito.
-2. In Supabase: Edge Functions > Secrets > Add new secret, nome `ANTHROPIC_API_KEY`, valore la chiave.
-
-La chiave resta su Supabase, l'app non la vede. La funzione è in `supabase/functions/claude/index.ts` e risponde solo a chi ha fatto l'accesso.
 
 ### Connettore per Claude Desktop e Claude Code
 
@@ -117,7 +112,7 @@ Poi riavvia Claude Desktop. Esempi: "riassumi il quaderno Fisica", "cerca dove h
 - Su iPad la registrazione si ferma se l'app va in background o lo schermo si blocca.
 - Quaderni condivisi: se tu e l'altra persona scrivete sulla stessa pagina nello stesso momento, resta l'ultima versione salvata.
 - Piano gratuito Supabase: 500 MB di database e 1 GB di file. I progetti gratuiti vanno in pausa dopo una settimana senza uso: si riattivano dalla dashboard, le note restano.
-- La ricerca nella libreria e nel connettore non legge la scrittura a mano: per quella chiedi a Claude di leggere le pagine.
+- La ricerca nella libreria e nel connettore non legge la scrittura a mano: per quella usa "Trascrivi la scrittura a mano" nell'app iPad o chiedi a Claude dal connettore.
 - Non ci sono ancora: modelli creati da te (planner, calendari), carta scura, audio legato ai tratti scritti durante la registrazione.
 
 ## Per sviluppatori
