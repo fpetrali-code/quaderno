@@ -1,0 +1,91 @@
+// PDF: lettura e disegno con pdf.js, export con pdf-lib. Caricati solo quando servono.
+import { paperMarks, PAPER_COLOR, outline, svgPath, HL_ALPHA, wrapText } from './ink.js';
+
+let lib;
+async function pdfjs() {
+  if (!lib) {
+    lib = await import('../vendor/pdf.min.mjs');
+    lib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
+  }
+  return lib;
+}
+
+// shortcut: niente cMap, quindi i PDF con font asiatici non incorporati possono mostrare caratteri sbagliati.
+export async function loadPdf(blob) {
+  const { getDocument } = await pdfjs();
+  return getDocument({
+    data: new Uint8Array(await blob.arrayBuffer()),
+    standardFontDataUrl: new URL('../vendor/standard_fonts/', import.meta.url).href,
+  }).promise;
+}
+
+export async function pdfPageSizes(blob) {
+  const doc = await loadPdf(blob);
+  const out = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const v = (await doc.getPage(i)).getViewport({ scale: 1 });
+    out.push({ w: Math.round(v.width * 10) / 10, h: Math.round(v.height * 10) / 10 });
+  }
+  doc.destroy();
+  return out;
+}
+
+export function renderPdfPage(doc, idx, ctx, scale) {
+  let task = null, cancelled = false;
+  const promise = doc.getPage(idx + 1).then(pg => {
+    if (cancelled) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); // pdf.js applica da sé la scala del viewport
+    task = pg.render({ canvasContext: ctx, viewport: pg.getViewport({ scale }) });
+    return task.promise;
+  });
+  promise.catch(() => {});
+  return { promise, cancel() { cancelled = true; task?.cancel(); } };
+}
+
+const rgbOf = (rgb, hex) => rgb(parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255);
+// Helvetica standard copre solo WinAnsi: il resto diventa "?" invece di far fallire l'export.
+const winAnsi = s => s.replace(/[^\x20-\x7e\xa0-\xff€‘’“”–—…•]/g, '?');
+const dataUrlBytes = src => Uint8Array.from(atob(src.split(',')[1]), ch => ch.charCodeAt(0));
+
+// shortcut: sulle pagine PDF ruotate (/Rotate) l'inchiostro esportato finisce nel posto sbagliato; da gestire se capita.
+export async function exportPdf(pages, pdfBlob) {
+  const { PDFDocument, StandardFonts, rgb } = await import('../vendor/pdf-lib.esm.min.js');
+  const out = await PDFDocument.create();
+  const src = pdfBlob ? await PDFDocument.load(await pdfBlob.arrayBuffer(), { ignoreEncryption: true }) : null;
+  const font = await out.embedFont(StandardFonts.Helvetica);
+  const imgs = new Map();
+  for (const p of pages) {
+    let page, ox = 0, top = p.h;
+    if (p.bg === 'pdf' && src) {
+      [page] = await out.copyPages(src, [p.pp]);
+      out.addPage(page);
+      const cb = page.getCropBox();
+      ox = cb.x;
+      top = cb.y + cb.height;
+    } else {
+      page = out.addPage([p.w, p.h]);
+      const { L, D } = paperMarks(p.bg, p.w, p.h), color = rgbOf(rgb, PAPER_COLOR);
+      for (const [a, b, c, d] of L) page.drawLine({ start: { x: a, y: p.h - b }, end: { x: c, y: p.h - d }, thickness: 0.6, color });
+      for (const [x, y] of D) page.drawCircle({ x, y: p.h - y, size: 0.9, color });
+    }
+    for (const it of p.items) {
+      if (it.p) {
+        const d = svgPath(outline(it));
+        // drawSvgPath capovolge l'asse y: con y = bordo alto le coordinate della pagina restano valide
+        if (d) page.drawSvgPath(d, { x: ox, y: top, color: rgbOf(rgb, it.c), opacity: it.t === 'hl' ? HL_ALPHA : 1, borderWidth: 0 });
+      } else if (it.t === 'text') {
+        const lines = wrapText(winAnsi(it.v), it.w, t => font.widthOfTextAtSize(t, it.s));
+        lines.forEach((l, i) => page.drawText(l, { x: ox + it.x, y: top - it.y - (i * 1.25 + 0.85) * it.s, size: it.s, font, color: rgbOf(rgb, it.c) }));
+      } else if (it.t === 'img') {
+        let im = imgs.get(it.src);
+        if (!im) {
+          const bytes = dataUrlBytes(it.src);
+          im = it.src.startsWith('data:image/png') ? await out.embedPng(bytes) : await out.embedJpg(bytes);
+          imgs.set(it.src, im);
+        }
+        page.drawImage(im, { x: ox + it.x, y: top - it.y - it.h, width: it.w, height: it.h });
+      }
+    }
+  }
+  return new Blob([await out.save()], { type: 'application/pdf' });
+}

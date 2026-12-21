@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Quaderno</title>
+<meta name="theme-color" content="#f6f5f2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Quaderno">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script src="vendor/supabase.js"></script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+
+<section id="lib">
+  <header class="bar">
+    <h1>Quaderno</h1>
+    <input id="search" type="search" placeholder="Cerca quaderni" aria-label="Cerca quaderni">
+    <button id="btn-new" class="primary">Nuovo</button>
+    <button id="btn-import">Importa PDF</button>
+    <button id="btn-account"><span class="dot" data-s="off"></span><span id="acct-label">Accedi</span></button>
+  </header>
+  <nav id="crumbs" aria-label="Percorso"></nav>
+  <div id="grid"></div>
+</section>
+
+<section id="editor" hidden>
+  <header class="toolbar">
+    <a href="#" class="ic" aria-label="Torna ai quaderni"><svg viewBox="0 0 20 20"><path d="M12.5 4l-6 6 6 6"/></svg></a>
+    <span id="ed-title" class="title"></span>
+    <div class="group" role="toolbar" aria-label="Strumenti">
+      <button class="ic" data-tool="pen" aria-label="Penna" title="Penna"><svg viewBox="0 0 20 20"><path d="M3 17l3.2-.8 9.3-9.3a1.6 1.6 0 00-2.4-2.4L3.8 13.8z"/></svg></button>
+      <button class="ic" data-tool="hl" aria-label="Evidenziatore" title="Evidenziatore"><svg viewBox="0 0 20 20"><path d="M3 17h6M6.5 13.5l7.5-7.5 3 3-7.5 7.5H6.5z"/></svg></button>
+      <button class="ic" data-tool="eraser" aria-label="Gomma" title="Gomma"><svg viewBox="0 0 20 20"><path d="M8 17h9M3.5 13l7.5-7.5 5 5-6.5 6.5H7.5z"/></svg></button>
+      <button class="ic" data-tool="lasso" aria-label="Lazo: seleziona, sposta, ridimensiona" title="Lazo"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="8" rx="7" ry="4.5" stroke-dasharray="2.2 2"/><path d="M6.5 12c-1.5 1.5-.5 4.5 2 4"/></svg></button>
+      <button class="ic" data-tool="shape" aria-label="Forme" title="Forme"><svg viewBox="0 0 20 20"><rect x="2.5" y="2.5" width="8" height="8" rx="1"/><circle cx="13.5" cy="13.5" r="4"/></svg></button>
+      <button class="ic" data-tool="text" aria-label="Testo" title="Testo"><svg viewBox="0 0 20 20"><path d="M4 5.5V3.5h12v2M10 3.5v13M7.5 16.5h5"/></svg></button>
+      <button class="ic" id="ed-img" aria-label="Inserisci immagine" title="Immagine"><svg viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="1.5"/><circle cx="7" cy="8" r="1.4"/><path d="M3 15l4-4 3 3 3-3 4 4"/></svg></button>
+    </div>
+    <div class="group" id="ed-colors" aria-label="Colori"></div>
+    <div class="group">
+      <input id="ed-width" type="range" min="0.5" max="40" step="0.5" aria-label="Spessore">
+      <select id="ed-shape" aria-label="Forma"><option value="line">Linea</option><option value="arrow">Freccia</option><option value="rect">Rettangolo</option><option value="ellipse">Ellisse</option></select>
+      <select id="ed-textsize" aria-label="Dimensione testo"><option value="10">10</option><option value="12">12</option><option value="16">16</option><option value="20">20</option><option value="28">28</option><option value="40">40</option></select>
+    </div>
+    <div class="group">
+      <button class="ic" id="ed-undo" aria-label="Annulla" title="Annulla (tocco con due dita)"><svg viewBox="0 0 20 20"><path d="M7 4L3 8l4 4M3 8h9a4.5 4.5 0 010 9H9"/></svg></button>
+      <button class="ic" id="ed-redo" aria-label="Ripeti" title="Ripeti (tocco con tre dita)"><svg viewBox="0 0 20 20"><path d="M13 4l4 4-4 4M17 8H8a4.5 4.5 0 000 9h3"/></svg></button>
+      <button id="ed-paste" hidden>Incolla</button>
+    </div>
+    <div class="group end">
+      <button class="ic" id="ed-zoomout" aria-label="Riduci zoom"><svg viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.5"/><path d="M6.5 9h5M13 13l4 4"/></svg></button>
+      <button class="ic" id="ed-zoomin" aria-label="Aumenta zoom"><svg viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.5"/><path d="M6.5 9h5M9 6.5v5M13 13l4 4"/></svg></button>
+      <button class="ic" id="ed-finger" aria-label="Disegna con il dito" title="Disegna con il dito"><svg viewBox="0 0 20 20"><path d="M7 11V4.5a1.5 1.5 0 013 0V10M10 9.5V3.5a1.5 1.5 0 013 0V10M13 9.5V6a1.5 1.5 0 013 0v6.5A5.5 5.5 0 0110.5 18H10a5 5 0 01-4-2l-2.6-3.6a1.5 1.5 0 012.3-1.9L7 12"/></svg></button>
+      <button class="ic" id="ed-addpage" aria-label="Aggiungi pagina" title="Aggiungi pagina"><svg viewBox="0 0 20 20"><path d="M5 2.5h7l3.5 3.5v11.5H5z"/><path d="M10 9v6M7 12h6"/></svg></button>
+      <button class="ic" id="ed-panel-btn" aria-label="Pannello pagine" title="Pagine" aria-pressed="false"><svg viewBox="0 0 20 20"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="11" y="3" width="6" height="6" rx="1"/><rect x="3" y="11" width="6" height="6" rx="1"/><rect x="11" y="11" width="6" height="6" rx="1"/></svg></button>
+      <button class="ic" id="ed-export" aria-label="Esporta o condividi PDF" title="Esporta PDF"><svg viewBox="0 0 20 20"><path d="M10 12.5V3M6.5 6.5L10 3l3.5 3.5M4 11v6h12v-6"/></svg></button>
+      <span class="dot" data-s="off"></span>
+    </div>
+  </header>
+  <div class="ed-body">
+    <aside id="ed-panel" hidden aria-label="Pagine"><div id="ed-panel-list"></div></aside>
+    <main id="scroller"><div id="pages"></div></main>
+  </div>
+  <div id="ed-counter" aria-live="polite"></div>
+</section>
+
+<dialog id="dlg-new">
+  <form method="dialog">
+    <h2>Nuovo quaderno</h2>
+    <label class="field">Nome <input name="title" required maxlength="120"></label>
+    <fieldset><legend>Carta</legend><div id="paper-options"></div></fieldset>
+    <label class="field">Formato
+      <select name="size"><option value="port">A4 verticale</option><option value="land">A4 orizzontale</option></select>
+    </label>
+    <div class="actions"><button value="cancel" formnovalidate>Annulla</button><button value="ok" class="primary">Crea</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-account">
+  <form method="dialog" id="acct-form">
+    <h2>Sincronizzazione</h2>
+    <p id="acct-status"></p>
+    <div id="acct-login">
+      <label class="field">Email <input type="email" name="email" autocomplete="username"></label>
+      <label class="field">Password <input type="password" name="password" autocomplete="current-password" minlength="6"></label>
+    </div>
+    <div class="actions">
+      <button value="cancel" formnovalidate>Chiudi</button>
+      <button id="acct-out" value="out" formnovalidate>Esci</button>
+      <button id="acct-up" value="up">Registrati</button>
+      <button id="acct-in" value="in" class="primary">Accedi</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-share">
+  <h2>PDF pronto</h2>
+  <p id="share-name"></p>
+  <div class="actions"><button id="share-dl">Scarica</button><button id="share-go" class="primary">Condividi</button></div>
+</dialog>
+
+<input type="file" id="file-pdf" accept="application/pdf" hidden>
+<input type="file" id="file-img" accept="image/*" hidden>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>
