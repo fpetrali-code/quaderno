@@ -1,0 +1,22 @@
+name: App iOS
+on:
+  push:
+    branches: [main]
+    paths: ['ios/**', 'js/**', 'index.html', 'style.css', 'config.js', 'vendor/**', 'icons/**', 'package*.json', 'capacitor.config.json', 'scripts/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run ios
+      - run: xcodebuild -version
+      - name: Compila per il simulatore (solo controllo, senza firma)
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO -quiet build

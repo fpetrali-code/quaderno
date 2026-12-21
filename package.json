@@ -1,0 +1,17 @@
+{
+  "name": "quaderno",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "www": "node scripts/www.mjs",
+    "ios": "node scripts/www.mjs && npx cap sync ios",
+    "test": "node --test tests/"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0"
+  },
+  "dependencies": {
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0"
+  }
+}

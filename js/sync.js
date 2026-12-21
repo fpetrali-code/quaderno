@@ -38,7 +38,8 @@ export async function signIn(email, password) {
 
 export async function signUp(email, password) {
   // Senza emailRedirectTo Supabase usa il Referer, che il browser riduce al solo dominio (404 su GitHub Pages).
-  const emailRedirectTo = new URL('.', location.href).href;
+  // nell'app iOS l'indirizzo è capacitor://localhost: il link deve portare al sito
+  const emailRedirectTo = location.protocol.startsWith('http') ? new URL('.', location.href).href : 'https://fpetrali-code.github.io/quaderno/';
   const { data, error } = await client().auth.signUp({ email, password, options: { emailRedirectTo } });
   if (error) throw error;
   if (data.session) { await db.put('meta', '', 'lastPull'); schedule(0); }

@@ -1,0 +1,6 @@
+{
+  "appId": "io.github.fpetralicode.quaderno",
+  "appName": "Quaderno",
+  "webDir": "www",
+  "ios": { "contentInset": "never", "backgroundColor": "#f2f2f7" }
+}

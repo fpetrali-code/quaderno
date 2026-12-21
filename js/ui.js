@@ -44,6 +44,7 @@ export const safeName = s => (s || 'quaderno').replace(/[\\/:*?"<>|]+/g, '-').tr
 // Su iPad apre il foglio di condivisione (AirDrop, File, Mail...). La condivisione vuole un tocco
 // "fresco", e preparare il file richiede tempo: per questo passa da un pulsante nel dialogo.
 export function deliverFile(blob, name) {
+  if (location.protocol === 'capacitor:') return nativeShare(blob, name);
   const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
   if (navigator.maxTouchPoints > 0 && navigator.canShare?.({ files: [file] })) {
     const dlg = $('#dlg-share');
@@ -55,6 +56,13 @@ export function deliverFile(blob, name) {
     $('#share-dl').onclick = () => { dlg.close(); download(blob, name); };
     dlg.showModal();
   } else download(blob, name);
+}
+
+// Nell'app iOS il browser non scarica né condivide file: li passa al foglio di condivisione nativo.
+async function nativeShare(blob, name) {
+  const data = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = ko; r.readAsDataURL(blob); });
+  try { await window.Capacitor.nativePromise('Quaderno', 'share', { name, data }); }
+  catch (e) { toast('Condivisione non riuscita: ' + (e.message || e)); }
 }
 
 function download(blob, name) {

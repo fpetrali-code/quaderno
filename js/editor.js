@@ -340,7 +340,10 @@ pagesEl.addEventListener('pointerdown', e => {
 pagesEl.addEventListener('pointermove', e => {
   if (!act) return;
   const [x, y] = pt(e, act.rect), p = pageById(act.id);
-  if (act.kind === 'draw') for (const ev of e.getCoalescedEvents?.() || [e]) addPoint(act.it, ...pt(ev, act.rect), pressure(ev));
+  if (act.kind === 'draw') {
+    for (const ev of e.getCoalescedEvents?.() || [e]) addPoint(act.it, ...pt(ev, act.rect), pressure(ev));
+    act.pred = (e.getPredictedEvents?.() || []).flatMap(ev => [...pt(ev, act.rect), pressure(ev)]);
+  }
   else if (act.kind === 'shape') act.it.p = shapePoints(st.shape, act.x0, act.y0, x, y);
   else if (act.kind === 'erase') eraseAt(p, x, y);
   else if (act.kind === 'lasso') act.poly.push([x, y]);
@@ -396,7 +399,8 @@ function drawLive() {
     if (act.it) {
       ctx.globalAlpha = act.it.t === 'hl' ? HL_ALPHA : 1;
       ctx.fillStyle = act.it.c;
-      ctx.fill(new Path2D(svgPath(outline(act.it, act.kind === 'shape'))));
+      const it = act.pred?.length ? { ...act.it, p: [...act.it.p, ...act.pred] } : act.it;
+      ctx.fill(new Path2D(svgPath(outline(it, act.kind === 'shape'))));
       ctx.globalAlpha = 1;
     } else if (act.kind === 'lasso') {
       ctx.setLineDash([4, 4]);
@@ -752,7 +756,9 @@ function setColor(c) {
   syncToolbar();
 }
 
+let prevTool = 'pen';
 function setTool(t) {
+  if (t !== st.tool) prevTool = st.tool;
   commitText();
   if (t !== 'lasso') clearSel();
   st.tool = t;
@@ -777,6 +783,13 @@ function syncToolbar() {
 }
 
 document.querySelectorAll('#editor [data-tool]').forEach(b => (b.onclick = () => setTool(b.dataset.tool)));
+// Doppio tocco o pressione laterale della Pencil, inviati dall'app iOS secondo la preferenza scelta in Impostazioni.
+window.addEventListener('pencilaction', e => {
+  if ($('#editor').hidden) return;
+  const a = e.action ?? e.detail?.action;
+  if (a === 'previous') setTool(prevTool);
+  else if (a !== 'none') setTool(st.tool === 'eraser' ? prevTool : 'eraser');
+});
 $('#ed-width').oninput = e => { if (st.tool in st.widths) { st.widths[st.tool] = +e.target.value; saveSt(); } };
 $('#ed-shape').onchange = e => { st.shape = e.target.value; saveSt(); };
 $('#ed-textsize').onchange = e => { st.textSize = +e.target.value; saveSt(); };
