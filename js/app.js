@@ -7,9 +7,9 @@ import { pdfPageSizes } from './pdfdoc.js';
 import { unzip, imagePages, toPdf, picture, bake } from './importers.js';
 import { readGoodnotes, toItem } from './goodnotes.js';
 import { $, esc, menu, toast, paperPicker } from './ui.js';
+import { SHARED, folderNames, checkFolderName } from './folders.js';
 
 let folder = '', me = null; // me = id dell'utente collegato
-const SHARED = 'Condivisi con me';
 const theirs = n => !!(n.owner && me && n.owner !== me);
 const folderOf = n => (theirs(n) ? SHARED : n.folder || '');
 const COVERS = ['#0040dd', '#248a3d', '#3634a3', '#c93400', '#d30f45', '#8944ab', '#008299', '#6c6c70'];
@@ -34,6 +34,60 @@ function show(v) {
   $('#editor').hidden = v !== 'editor';
 }
 
+// ---------- cartelle ----------
+
+const savedFolders = async () => (await db.get('meta', 'folders')) || [];
+const activeNotebooks = async () => (await db.all('notebooks')).filter(n => !n.deleted);
+const allFolders = async () => folderNames((await activeNotebooks()).map(folderOf), await savedFolders());
+
+// Chiede un nome finché non è valido; null se si annulla.
+async function askFolderName(message, current = '') {
+  const existing = await allFolders();
+  let hint = '', value = current;
+  for (;;) {
+    value = prompt(hint + message, value);
+    if (value === null) return null;
+    try { return checkFolderName(value, existing, current); } catch (err) { hint = err.message + '.\n\n'; }
+  }
+}
+
+async function createFolder() {
+  const name = await askFolderName('Nome della nuova cartella');
+  if (name) await db.put('meta', [...await savedFolders(), name], 'folders');
+  return name;
+}
+
+// Cambia nome alla cartella, oppure la toglie se `to` è vuoto: i quaderni tornano nella libreria.
+async function replaceFolder(from, to) {
+  for (const n of (await activeNotebooks()).filter(x => !theirs(x) && x.folder === from)) {
+    await db.update('notebooks', n.id, cur => cur && { ...cur, folder: to, dirty: true, rev: (cur.rev || 0) + 1 });
+  }
+  const others = (await savedFolders()).filter(f => f !== from);
+  await db.put('meta', to ? [...others, to] : others, 'folders');
+  sync.schedule();
+  renderLib();
+}
+
+function folderMenu(anchor, name) {
+  menu(anchor, [
+    ['Rinomina', async () => { const to = await askFolderName('Nuovo nome della cartella', name); if (to && to !== name) replaceFolder(name, to); }],
+    ['Elimina cartella', () => { if (confirm(`Eliminare la cartella "${name}"? I quaderni che contiene non si cancellano: tornano nella libreria.`)) replaceFolder(name, ''); }],
+  ]);
+}
+
+async function moveMenu(anchor, n) {
+  const targets = (await allFolders()).filter(f => f !== SHARED && f !== n.folder);
+  const moveTo = async f => {
+    await saveNb({ ...n, folder: f });
+    toast(f ? `Spostato in "${f}"` : 'Spostato nella libreria');
+  };
+  menu(anchor, [
+    ...(n.folder ? [['Togli dalla cartella', () => moveTo('')]] : []),
+    ...targets.map(f => [esc(f), () => moveTo(f)]),
+    ['Nuova cartella…', async () => { const f = await createFolder(); if (f) moveTo(f); }],
+  ]);
+}
+
 async function renderLib() {
   me = (await sync.user().catch(() => null))?.id || null;
   const q = $('#search').value.trim().toLowerCase();
@@ -43,10 +97,12 @@ async function renderLib() {
   else {
     list = all.filter(n => folderOf(n) === folder);
     if (!folder) {
-      const folders = [...new Set(all.map(folderOf).filter(Boolean))].sort((a, b) => (a === SHARED) - (b === SHARED) || a.localeCompare(b));
+      const folders = folderNames(all.map(folderOf), await savedFolders());
       html += folders.map(f => {
         const count = all.filter(n => folderOf(n) === f).length;
-        return `<a class="card" href="#/f/${encodeURIComponent(f)}"><div class="cover folder-cover"></div><div class="meta"><b>${esc(f)}</b><small>${count} ${count === 1 ? 'quaderno' : 'quaderni'}</small></div></a>`;
+        return `<div class="card"><a class="cover folder-cover" href="#/f/${encodeURIComponent(f)}" aria-label="Apri la cartella ${esc(f)}"></a>
+          <div class="meta"><b>${esc(f)}</b><small>${count} ${count === 1 ? 'quaderno' : 'quaderni'}</small></div>
+          ${f === SHARED ? '' : `<button class="more" data-folder="${esc(f)}" aria-label="Opzioni per la cartella ${esc(f)}">⋯</button>`}</div>`;
       }).join('');
     }
   }
@@ -213,6 +269,7 @@ async function importFiles(files) {
 $('#grid').addEventListener('click', async e => {
   const b = e.target.closest('.more');
   if (!b) return;
+  if (b.dataset.folder) return folderMenu(b, b.dataset.folder);
   const n = await db.get('notebooks', b.dataset.id);
   if (theirs(n)) {
     return menu(b, [
@@ -226,7 +283,7 @@ $('#grid').addEventListener('click', async e => {
   }
   menu(b, [
     ['Rinomina', () => { const t = prompt('Nuovo nome', n.title); if (t?.trim()) saveNb({ ...n, title: t.trim() }); }],
-    ['Sposta in cartella', () => { const f = prompt('Nome della cartella (lascia vuoto per toglierlo dalla cartella)', n.folder || ''); if (f !== null) saveNb({ ...n, folder: f.trim() }); }],
+    ['Sposta in cartella…', () => moveMenu(b, n)],
     ['Condividi…', () => openShare(n)],
     ['Esporta PDF', () => editor.exportNotebook(n).catch(err => toast('Export non riuscito: ' + err.message))],
     ['Elimina', async () => {
@@ -286,6 +343,8 @@ $('#sharenb-form').addEventListener('submit', async e => {
     refreshShares(`Condiviso con ${email}: lo trova in "${SHARED}".`);
   } catch (err) { refreshShares(err.message); }
 });
+
+$('#btn-new-folder').onclick = async () => { if (await createFolder()) renderLib(); };
 
 $('#btn-new').onclick = () => {
   const dlg = $('#dlg-new');
