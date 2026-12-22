@@ -64,19 +64,30 @@ async function createFolder() {
   return name;
 }
 
-// Cambia nome alla cartella, oppure la toglie se `to` è vuoto: i quaderni tornano nella libreria.
+// Passa i quaderni da una cartella a un'altra (rinomina o unione); se `to` è vuoto tornano nella libreria.
 async function replaceFolder(from, to) {
   for (const n of (await activeNotebooks()).filter(x => !theirs(x) && x.folder === from)) {
     await db.update('notebooks', n.id, cur => cur && { ...cur, folder: to, dirty: true, rev: (cur.rev || 0) + 1 });
   }
   const others = (await savedFolders()).filter(f => f !== from);
-  await db.put('meta', to ? [...others, to] : others, 'folders');
+  await db.put('meta', to ? [...new Set([...others, to])] : others, 'folders');
   sync.schedule();
-  renderLib();
+  await renderLib();
+}
+
+async function mergeMenu(anchor, from) {
+  const targets = (await allFolders()).filter(f => f !== SHARED && f !== from);
+  if (!targets.length) return toast('Non ci sono altre cartelle a cui unirla');
+  menu(anchor, targets.map(to => [esc(to), async () => {
+    if (!confirm(`Spostare tutti i quaderni di "${from}" in "${to}"? La cartella "${from}" sparisce.`)) return;
+    await replaceFolder(from, to);
+    toast(`"${from}" unita a "${to}"`);
+  }]));
 }
 
 function folderMenu(anchor, name) {
   menu(anchor, [
+    ['Unisci a…', () => mergeMenu(anchor, name)],
     ['Rinomina', async () => { const to = await askFolderName('Nuovo nome della cartella', name); if (to && to !== name) replaceFolder(name, to); }],
     ['Elimina cartella', () => { if (confirm(`Eliminare la cartella "${name}"? I quaderni che contiene non si cancellano: tornano nella libreria.`)) replaceFolder(name, ''); }],
   ]);
