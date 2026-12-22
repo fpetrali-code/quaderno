@@ -22,7 +22,8 @@ Costi: zero. Il codice gira su un hosting statico gratuito (GitHub Pages o Cloud
 - Condivisione: dal menu ⋯ di un quaderno, "Condividi…" con l'email di un'altra persona che ha un account Quaderno. Lo vede e lo modifica in "Condivisi con me"; puoi togliere la condivisione quando vuoi
 - Export in PDF: su iPad apre il foglio di condivisione (AirDrop verso il Mac, File, Mail), su computer scarica il file
 - Pannello pagine con miniature: sposta, duplica, elimina pagine
-- Cartelle e ricerca per titolo nella libreria
+- Cartelle nella libreria: "Nuova cartella" per crearle, menu ⋯ per rinominarle, unirle o eliminarle (i quaderni restano). Le cartelle ancora vuote si vedono solo sul dispositivo dove le crei
+- Ricerca per titolo
 - Annulla e ripeti (anche con tocco a due e tre dita), zoom con due dita
 - Sync automatica tra dispositivi, ogni 15 secondi e dopo ogni modifica
 
@@ -121,5 +122,5 @@ Poi riavvia Claude Desktop. Esempi: "riassumi il quaderno Fisica", "cerca dove h
 - Test: `node --test tests/core.test.mjs`
 - Dopo una modifica a `supabase/schema.sql` va rieseguito tutto il file nel SQL Editor (è scritto per poterlo rieseguire). Va fatto prima di pubblicare il codice che usa le colonne nuove.
 - Ogni modifica ai file dell'app richiede di cambiare `CACHE` in `sw.js`, altrimenti gli iPad tengono la versione vecchia più a lungo.
-- Struttura: `js/ink.js` geometria dei tratti (pura, testata), `js/editor.js` editor, `js/app.js` libreria e account, `js/sync.js` sync Supabase, `js/db.js` archivio locale IndexedDB, `js/pdfdoc.js` lettura ed export PDF, `js/importers.js` zip, immagini e conversione Word/PowerPoint, `sw.js` funzionamento offline.
+- Struttura: `js/ink.js` geometria dei tratti (pura, testata), `js/editor.js` editor, `js/app.js` libreria e account, `js/sync.js` sync Supabase, `js/folders.js` regole delle cartelle (pura, testata), `js/db.js` archivio locale IndexedDB, `js/pdfdoc.js` lettura ed export PDF, `js/importers.js` zip, immagini e conversione Word/PowerPoint, `sw.js` funzionamento offline.
 - Librerie in `vendor/`, senza passaggi di build: pdf.js 4.10.38, pdf-lib 1.17.1, perfect-freehand 1.2.2, supabase-js 2.120.1.
