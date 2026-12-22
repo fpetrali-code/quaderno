@@ -12,6 +12,7 @@ import { SHARED, folderNames, checkFolderName } from './folders.js';
 let folder = '', me = null; // me = id dell'utente collegato
 const theirs = n => !!(n.owner && me && n.owner !== me);
 const folderOf = n => (theirs(n) ? SHARED : n.folder || '');
+const folderHref = f => (f ? '#/f/' + encodeURIComponent(f) : '#');
 const COVERS = ['#0040dd', '#248a3d', '#3634a3', '#c93400', '#d30f45', '#8944ab', '#008299', '#6c6c70'];
 const cover = id => COVERS[Math.abs([...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0)) % COVERS.length];
 
@@ -19,7 +20,13 @@ async function route() {
   const m = location.hash.match(/^#\/nb\/([\w-]+)/);
   if (m) {
     show('editor'); // prima di aprire: l'editor misura la larghezza disponibile
-    if (await editor.openNotebook(m[1])) return;
+    if (await editor.openNotebook(m[1])) {
+      // Indietro riporta alla cartella del quaderno, non all'inizio della libreria.
+      me = (await sync.user().catch(() => null))?.id || null;
+      const n = await db.get('notebooks', m[1]);
+      $('#ed-back').href = folderHref(n ? folderOf(n) : '');
+      return;
+    }
     location.hash = '';
     return;
   }
@@ -100,7 +107,7 @@ async function renderLib() {
       const folders = folderNames(all.map(folderOf), await savedFolders());
       html += folders.map(f => {
         const count = all.filter(n => folderOf(n) === f).length;
-        return `<div class="card"><a class="cover folder-cover" href="#/f/${encodeURIComponent(f)}" aria-label="Apri la cartella ${esc(f)}"></a>
+        return `<div class="card"><a class="cover folder-cover" href="${folderHref(f)}" aria-label="Apri la cartella ${esc(f)}"></a>
           <div class="meta"><b>${esc(f)}</b><small>${count} ${count === 1 ? 'quaderno' : 'quaderni'}</small></div>
           ${f === SHARED ? '' : `<button class="more" data-folder="${esc(f)}" aria-label="Opzioni per la cartella ${esc(f)}">⋯</button>`}</div>`;
       }).join('');
@@ -110,8 +117,10 @@ async function renderLib() {
     <a class="cover" href="#/nb/${n.id}" style="--c:${cover(n.id)}"><span>${esc(n.title)}</span></a>
     <div class="meta"><b>${esc(n.title)}</b><small>${n.pages.length} ${n.pages.length === 1 ? 'pagina' : 'pagine'}${n.pdf ? ' · PDF' : ''}${q && folderOf(n) ? ' · ' + esc(folderOf(n)) : ''}</small></div>
     <button class="more" data-id="${n.id}" aria-label="Opzioni per ${esc(n.title)}">⋯</button></div>`).join('');
-  $('#grid').innerHTML = html || `<p class="empty">${q ? 'Nessun quaderno trovato.' : 'Nessun quaderno. Crea il primo con "Nuovo" o importa PDF, immagini, Word, PowerPoint o un export di GoodNotes.'}</p>`;
-  $('#crumbs').innerHTML = folder && !q ? `<a href="#">Quaderni</a> › ${esc(folder)}` : '';
+  $('#grid').innerHTML = html || `<p class="empty">${q ? 'Nessun quaderno trovato.' : folder ? 'Cartella vuota. Tocca "Nuovo" per creare qui un quaderno, oppure spostane uno dal suo menu ⋯.' : 'Nessun quaderno. Crea il primo con "Nuovo" o importa PDF, immagini, Word, PowerPoint o un export di GoodNotes.'}</p>`;
+  $('#lib-title').textContent = folder || 'GrafiteNote';
+  $('#btn-back').hidden = !folder;
+  $('#btn-new-folder').hidden = !!folder; // le cartelle hanno un solo livello
 }
 
 async function saveNb(n) {
