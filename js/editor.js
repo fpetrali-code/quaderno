@@ -13,14 +13,14 @@ const MAX_PX = 6e6; // pixel massimi per canvas: Safari su iPad ha un tetto alla
 const COLORS = ['#000000', '#007aff', '#ff3b30', '#34c759', '#ff9500', '#af52de', '#ffcc00', '#5ac8fa'];
 const FONT = '-apple-system, "Segoe UI", Roboto, sans-serif';
 
-const st = Object.assign(
-  {
-    tool: 'pen', shape: 'line', textSize: 16, finger: false,
-    colors: { pen: '#000000', hl: '#ffcc00', shape: '#000000', text: '#000000' },
-    widths: { pen: 2, hl: 14, shape: 2, eraser: 12 },
-  },
-  JSON.parse(localStorage.getItem('quaderno.tools') || '{}'),
-);
+const DEFAULTS = {
+  tool: 'pen', shape: 'line', textSize: 16, finger: false,
+  colors: { pen: '#000000', fountain: '#000000', hl: '#ffcc00', shape: '#000000', text: '#000000' },
+  widths: { pen: 2, fountain: 2.5, hl: 14, shape: 2, eraser: 12 },
+};
+const saved = JSON.parse(localStorage.getItem('quaderno.tools') || '{}');
+// colori e spessori si uniscono voce per voce: chi ha già usato l'app non ha quelli degli strumenti nuovi
+const st = { ...DEFAULTS, ...saved, colors: { ...DEFAULTS.colors, ...saved.colors }, widths: { ...DEFAULTS.widths, ...saved.widths } };
 const saveSt = () => localStorage.setItem('quaderno.tools', JSON.stringify(st));
 
 const scroller = $('#scroller'), pagesEl = $('#pages'), panelEl = $('#ed-panel'), panelList = $('#ed-panel-list');
@@ -316,7 +316,7 @@ pagesEl.addEventListener('pointerdown', e => {
   e.preventDefault();
   try { el.setPointerCapture(e.pointerId); } catch {} // eventi sintetici: niente cattura, il gesto va lo stesso
   const base = { id, el, rect, pen: e.pointerType === 'pen' };
-  if (t === 'pen' || t === 'hl') {
+  if (t === 'pen' || t === 'fountain' || t === 'hl') {
     act = { ...base, kind: 'draw', it: { i: uid(), t, c: st.colors[t], w: st.widths[t], p: [] } };
     addPoint(act.it, x, y, pressure(e));
   } else if (t === 'shape') {
@@ -772,7 +772,7 @@ function syncToolbar() {
   colorsEl.querySelectorAll('.sw[data-c]').forEach(b => b.classList.toggle('on', b.dataset.c === color));
   const wk = st.tool in st.widths ? st.tool : null;
   $('#ed-width').hidden = !wk;
-  if (wk) { $('#ed-width').value = st.widths[wk]; $('#ed-width').max = wk === 'pen' || wk === 'shape' ? 12 : 40; }
+  if (wk) { $('#ed-width').value = st.widths[wk]; $('#ed-width').max = ['pen', 'fountain', 'shape'].includes(wk) ? 12 : 40; }
   $('#ed-shape').hidden = st.tool !== 'shape';
   $('#ed-shape').value = st.shape;
   $('#ed-textsize').hidden = st.tool !== 'text';

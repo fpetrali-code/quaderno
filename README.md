@@ -9,7 +9,7 @@ Costi: zero. Il codice gira su un hosting statico gratuito (GitHub Pages o Cloud
 - Quaderni A4 verticali o orizzontali con 13 modelli di pagina: bianca, righe, quadretti, puntini, Cornell (parole chiave a sinistra, appunti a destra, riassunto in basso), a punti (righe con rientri), mappa mentale, tabella, frasi numerate, riquadri, a flusso, lista attività, pentagramma
 - Colore della carta (bianca, avorio, gialla, azzurra, verde, rosa, grigia) e fori ad anelli sul margine
 - Ogni pagina ha il suo modello: "Aggiungi pagina" → "Scegli modello…" per una pagina nuova o per cambiare quella corrente
-- Penna sensibile alla pressione, evidenziatore trasparente, 8 colori più un selettore libero, spessore regolabile
+- Penna sensibile alla pressione, stilografica (lo spessore cambia con la pressione e la direzione, attacco e stacco affusolati), evidenziatore trasparente, 8 colori più un selettore libero, spessore regolabile
 - Gomma (cancella il tratto intero)
 - Forme dritte: linea, freccia, rettangolo, ellisse
 - Lazo: seleziona tratti, testi e foto; trascina per spostare, tira la maniglia in basso a destra per ridimensionare; menu per copiare, duplicare, eliminare; toccando un colore ricolori la selezione
