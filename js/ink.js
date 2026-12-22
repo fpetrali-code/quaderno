@@ -15,7 +15,7 @@ export const PAPERS = {
 export const PAPER_TONES = { '': 'Bianca', '#fbf6e9': 'Avorio', '#fff6c7': 'Gialla', '#e8f1fb': 'Azzurra', '#eaf6e4': 'Verde', '#fbe9ee': 'Rosa', '#ededed': 'Grigia' };
 
 // Elementi di una pagina (unità = punti PDF, y verso il basso):
-//   tratto {i, t:'pen'|'hl'|'shape', c, w, p:[x,y,pressione, ...]}
+//   tratto {i, t:'pen'|'hl'|'shape', c, w, p:[x,y,pressione, ...], raw?} (raw = importato: punti già definitivi, da non smussare)
 //   testo  {i, t:'text', x, y, w, h, s, c, v}
 //   foto   {i, t:'img', x, y, w, h, src}
 const OPTS = {
@@ -31,7 +31,7 @@ export function points(s) {
 }
 
 export function outline(s, last = true) {
-  return getStroke(points(s), { size: s.w, ...OPTS[s.t], simulatePressure: false, last });
+  return getStroke(points(s), { size: s.w, ...OPTS[s.t], ...(s.raw && { streamline: 0 }), simulatePressure: false, last });
 }
 
 const f = n => Math.round(n * 100) / 100;

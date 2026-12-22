@@ -7,6 +7,7 @@ import {
 } from '../js/ink.js';
 import { afterPush, takeRemote } from '../js/sync.js';
 import { exportPdf } from '../js/pdfdoc.js';
+import { readGoodnotes, toItem } from '../js/goodnotes.js';
 
 const stroke = (pts, extra = {}) => ({ i: 'a', t: 'pen', c: '#1f2937', w: 2, p: pts.flatMap(([x, y]) => [x, y, 0.5]), ...extra });
 
@@ -141,11 +142,11 @@ function makeZip(files) {
 }
 
 test('zip: legge file salvati e compressi, anche in sottocartelle', async () => {
-  const z = unzip(makeZip([['Corso/Lezione 1.pdf', 'uno', false], ['Corso/Lezione 2.pdf', 'due due due due due', true], ['vuota/', '', false]]));
+  const z = await unzip(new Blob([makeZip([['Corso/Lezione 1.pdf', 'uno', false], ['Corso/Lezione 2.pdf', 'due due due due due', true], ['vuota/', '', false]])]));
   assert.deepEqual([...z.keys()], ['Corso/Lezione 1.pdf', 'Corso/Lezione 2.pdf']);
   assert.equal(new TextDecoder().decode(await z.get('Corso/Lezione 1.pdf')()), 'uno');
   assert.equal(new TextDecoder().decode(await z.get('Corso/Lezione 2.pdf')()), 'due due due due due');
-  assert.throws(() => unzip(new Uint8Array(50)), /zip non valido/);
+  await assert.rejects(unzip(new Blob([new Uint8Array(50)])), /zip non valido/);
 });
 
 test('impaginazione: va a capo entro la larghezza, spezza le parole lunghe, rispetta gli a capo', async () => {
@@ -179,4 +180,56 @@ test('export: pagine da due PDF diversi nello stesso quaderno', async () => {
   ];
   const doc = await PDFDocument.load(await (await exportPdf(pages, k => blobs[k])).arrayBuffer());
   assert.deepEqual(doc.getPages().map(p => Object.values(p.getSize())), [[400, 300], [200, 500]]);
+});
+
+// Mini quaderno .goodnotes: campi protobuf come [numero, valore]; stringhe, byte ed elenchi hanno la lunghezza davanti, i numeri sono float.
+const vint = n => { const o = []; while (n > 127) { o.push((n % 128) | 128); n = Math.floor(n / 128); } return Buffer.from([...o, n]); };
+const len = b => Buffer.concat([vint(b.length), b]);
+const pb = fields => Buffer.concat(fields.flatMap(([n, v]) => {
+  if (typeof v === 'number') { const b = Buffer.alloc(4); b.writeFloatLE(v); return [vint(n * 8 + 5), b]; }
+  return [vint(n * 8 + 2), len(Array.isArray(v) ? pb(v) : Buffer.from(v))];
+}));
+const stream = (...recs) => Buffer.concat(recs.map(r => len(pb(r))));
+
+test('goodnotes: ordine delle pagine, pagine e tratti eliminati, tratto, forma, testo, elementi sconosciuti', async () => {
+  const u = n => `00000000-0000-0000-0000-0000000000${n}`;
+  // tratto a sfera largo 4, da (10,10) a (90,10), dentro un blocco non compresso
+  const g = Buffer.alloc(200);
+  let o = g.write('tpl\0\0\0\0\0vuA(v)A(S(uu))A(S(uuuu))\0', 'latin1');
+  const u16 = v => { o = g.writeUInt16LE(v, o); }, u32 = v => { o = g.writeUInt32LE(v, o); }, f32 = v => { o = g.writeFloatLE(v, o); };
+  u16(1); f32(4); u32(2); u16(0); u16(1); u32(1); f32(10); f32(10); u32(1); f32(50); f32(10); f32(90); f32(10);
+  const head = Buffer.from('bv4-\0\0\0\0'); head.writeUInt32LE(o, 4);
+  const geo = Buffer.concat([head, g.subarray(0, o), Buffer.from('bv4$')]);
+  const meta = (id, dead) => [[1, id], ...(dead ? [[3, 1]] : []), [8, 'x'], [9, 'x']];
+  const page = (id, key) => [[1, id], [54, [[2, id], [3, [[1, u('90')]]], [4, [[1, key]]]]]];
+  const red = [[1, 1], [4, 1]];
+  const files = {
+    'index.notes.pb': stream([[1, u('11')]], [[1, u('21')]], [[1, u('31')]]),
+    'index.events.pb': stream(
+      [[1, 'l'], [2, [[2, u('90')], [4, 'SFONDO'], [8, [[1, 800], [2, 1000]]]]]],
+      page(u('10'), 'b'), page(u('20'), 'a'), page(u('30'), 'c'),
+      [[1, 'e'], [56, [[2, u('30')], [3, [[1, 1]]]]]],
+    ),
+    ['notes/' + u('11')]: stream(
+      meta(u('a1')), [[7, [[1, u('a1')], [2, geo], [4, red]]]],
+      meta(u('a2'), true), [[7, [[1, u('a2')], [2, geo], [4, red]]]],
+      meta(u('a3')), [[7, [[1, u('a3')], [4, red], [9, [[3, [[1, [[1, 50], [2, 50]]], [2, [[1, 20], [2, 10]]]]], [15, 2]]]]]],
+      meta(u('a4')), [[99, [[1, u('a4')]]]],
+    ),
+    ['notes/' + u('21')]: stream(meta(u('b1')), [[8, [[1, u('b1')], [3, [[1, [[1, 5], [2, 6]]], [2, [[1, 100], [2, 20]]]]],
+      [6, "{\\rtf1{\\fonttbl\\f0 Arial;}{\\colortbl;\\red255\\green0\\blue0;}\\f0\\fs48 \\cf1 Perch\\'e9 no\\\nciao \\u8364 ?}"]]]]),
+  };
+  const { pages, skipped } = await readGoodnotes(new Map(Object.entries(files).map(([k, v]) => [k, async () => new Uint8Array(v)])));
+  assert.equal(pages.length, 2); // la terza è eliminata
+  assert.deepEqual(pages[0].bg, { att: 'SFONDO', n: 1 });
+  assert.equal(pages[0].w, 800);
+  assert.deepEqual(pages[0].els, [{ k: 'text', x: 5, y: 6, w: 100, v: 'Perché no\nciao €', s: 24, c: '#ff0000' }]);
+  assert.equal(skipped, 1); // il tipo 99
+  assert.equal(pages[1].els.length, 2); // il tratto eliminato non torna
+  const it = toItem(pages[1].els[0], 0.5, 0.5, 'i');
+  assert.deepEqual([it.t, it.c, it.w, it.p.slice(0, 2), it.p.slice(-3, -1)], ['pen', '#ff0000', 2, [5, 5], [45, 5]]);
+  const ys = outline(it).filter(([x]) => x > 15 && x < 35).map(p => p[1]);
+  assert.ok(Math.abs(Math.max(...ys) - Math.min(...ys) - 2) < 0.1, 'spessore disegnato: 4 unità a metà scala = 2 punti');
+  assert.deepEqual(toItem(pages[1].els[1], 1, 1, 'i').p.slice(0, 2), [40, 45]); // rettangolo 20 x 10 centrato in (50, 50)
+  await assert.rejects(readGoodnotes(new Map()), /non è un quaderno/);
 });

@@ -4,7 +4,8 @@ import * as sync from './sync.js';
 import * as editor from './editor.js';
 import { uid, A4 } from './ink.js';
 import { pdfPageSizes } from './pdfdoc.js';
-import { unzip, imagePages, toPdf } from './importers.js';
+import { unzip, imagePages, toPdf, picture, bake } from './importers.js';
+import { readGoodnotes, toItem } from './goodnotes.js';
 import { $, esc, menu, toast, paperPicker } from './ui.js';
 
 let folder = '', me = null; // me = id dell'utente collegato
@@ -99,18 +100,96 @@ async function importImages(files) {
   return id;
 }
 
-const GOODNOTES = 'I file .goodnotes si aprono solo in GoodNotes: lì seleziona i quaderni, scegli Esporta → PDF e importa qui i PDF (o lo zip).';
-
-// Export di GoodNotes (o qualsiasi zip): un quaderno per PDF, nella cartella che aveva nello zip.
-async function importZip(file) {
-  const z = unzip(await file.arrayBuffer()), ids = [];
-  const names = [...z.keys()].filter(k => !k.startsWith('__MACOSX/') && !/(^|\/)\._/.test(k));
-  for (const name of names.filter(k => /\.pdf$/i.test(k))) {
-    const dir = name.split('/').slice(0, -1).pop() || titleOf(file.name);
-    ids.push(await importPdf(new Blob([await z.get(name)()], { type: 'application/pdf' }), titleOf(name), dir));
+// Quaderno .goodnotes: tratti e testo restano modificabili, la carta o il PDF di sfondo arriva com'è.
+async function importGoodnotes(z, title, fold = folder === SHARED ? '' : folder) {
+  const { pages: src, skipped } = await readGoodnotes(z);
+  const id = uid(), files = [], blobs = new Map(), atts = new Map(), used = new Set(), created = new Date().toISOString();
+  const addFile = (blob, f) => { const fid = uid(); blobs.set(fid, blob); files.push({ id: fid, size: blob.size, created, ...f }); return fid; };
+  const bytesOf = async a => { used.add(a); return z.get('attachments/' + a)?.(); };
+  // Sfondo: {pf, sizes} se è un PDF, {pic} se è un'immagine
+  const background = a => {
+    if (!atts.has(a)) atts.set(a, (async () => {
+      const b = await bytesOf(a);
+      if (!b) return {};
+      if (String.fromCharCode(...b.subarray(0, 4)) !== '%PDF') return { pic: await picture(b) };
+      const blob = new Blob([b], { type: 'application/pdf' }), sizes = await pdfPageSizes(blob);
+      return { sizes, pf: addFile(blob, { kind: 'pdf', name: title + '.pdf' }) };
+    })().catch(() => ({})));
+    return atts.get(a);
+  };
+  const pages = [];
+  let lost = skipped;
+  for (const p of src) {
+    const bg = p.bg ? await background(p.bg.att) : {}, size = bg.sizes?.[p.bg.n - 1];
+    if (p.bg && !size && !bg.pic) lost++;
+    // Senza PDF la pagina prende la misura che ha GoodNotes quando la esporta: 6/11 delle sue unità.
+    const w = size?.w || r1(p.w * 6 / 11), h = size?.h || r1(p.h * 6 / 11), sx = w / p.w, sy = h / p.h, items = [];
+    if (bg.pic) items.push({ ...bake(0, 0, w, h, uid(), c => c.drawImage(bg.pic, 0, 0, w, h), 2000), lock: true });
+    for (const e of p.els) {
+      if (e.k === 'ink' || e.k === 'text') { items.push(toItem(e, sx, sy, uid())); continue; }
+      if (e.k === 'fill') {
+        const xs = e.pts.map(q => q[0] * sx), ys = e.pts.map(q => q[1] * sy), x = Math.min(...xs), y = Math.min(...ys);
+        const fw = Math.max(...xs) - x, fh = Math.max(...ys) - y;
+        if (fw > 0 && fh > 0) items.push(bake(r1(x), r1(y), r1(fw) || 1, r1(fh) || 1, uid(), c => {
+          c.globalAlpha = e.a; c.fillStyle = e.c; c.beginPath();
+          xs.forEach((q, k) => c.lineTo(q - x, ys[k] - y));
+          c.fill();
+        }, 600));
+        continue;
+      }
+      const b = await bytesOf(e.att), pic = b && await picture(b).catch(() => null);
+      if (!pic || !(e.w > 0 && e.h > 0)) { lost++; continue; }
+      const iw = e.w * sx, ih = e.h * sy, co = Math.abs(Math.cos(e.a)), si = Math.abs(Math.sin(e.a)), bw = iw * co + ih * si, bh = iw * si + ih * co;
+      items.push(bake(r1(e.cx * sx - bw / 2), r1(e.cy * sy - bh / 2), r1(bw), r1(bh), uid(), c => {
+        c.translate(bw / 2, bh / 2); c.rotate(e.a); c.drawImage(pic, -iw / 2, -ih / 2, iw, ih);
+      }));
+    }
+    pages.push({ id: uid(), nb: id, bg: size ? 'pdf' : 'blank', pp: size ? p.bg.n - 1 : null, ...(size && { pf: bg.pf }), w, h, items, deleted: false, dirty: true, rev: 1 });
   }
-  if (!ids.length) throw new Error(names.some(k => /\.goodnotes$/i.test(k)) ? GOODNOTES : 'nessun PDF dentro lo zip');
-  return ids;
+  // Registrazioni: allegati che nessuna pagina usa e che sono audio
+  for (const k of z.keys()) {
+    if (!k.startsWith('attachments/') || used.has(k.slice(12))) continue;
+    const b = await z.get(k)(), head = String.fromCharCode(...b.subarray(0, 12)), mp3 = head.startsWith('ID3') || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0 && b[1] !== 0xff && (b[1] & 6) === 2);
+    if (!/^.{4}ftyp(M4A|mp4|isom)/s.test(head) && !mp3) continue;
+    const mime = mp3 ? 'audio/mpeg' : 'audio/mp4', n = files.filter(f => f.kind === 'audio').length + 1;
+    addFile(new Blob([b], { type: mime }), { kind: 'audio', mime, name: `Registrazione ${n}.${mp3 ? 'mp3' : 'm4a'}` });
+  }
+  for (const [fid, blob] of blobs) await db.put('files', blob, fid);
+  await db.putMany('pages', pages);
+  await db.put('notebooks', { id, title, folder: fold, paper: 'blank', pdf: false, files, pages: pages.map(p => p.id), created, deleted: false, dirty: true, rev: 1 });
+  for (const f of files) await sync.queueUpload(id, f.id, f.name); // dopo il quaderno: la sync scarta i file di un quaderno che non trova
+  return { id, lost };
+}
+
+const r1 = n => Math.round(n * 10) / 10;
+
+// Export o backup di GoodNotes (o qualsiasi zip): un quaderno per file, nella cartella che aveva nello zip.
+async function importZip(file, ids, errors) {
+  const z = await unzip(file);
+  const goodnotes = async (zip, title, dir) => {
+    const { id, lost } = await importGoodnotes(zip, title, dir);
+    ids.push(id);
+    if (lost) errors.push(`${title}: ${lost === 1 ? '1 elemento non importato' : lost + ' elementi non importati'}`);
+  };
+  if (z.has('index.notes.pb')) return goodnotes(z, titleOf(file.name)); // è un .goodnotes, qualunque estensione abbia
+  const names = [...z.keys()].filter(k => !k.startsWith('__MACOSX/') && !/(^|\/)\._/.test(k) && /\.(pdf|goodnotes)$/i.test(k));
+  if (!names.length) throw new Error('nessun PDF o quaderno GoodNotes dentro lo zip');
+  const base = n => n.replace(/\.[^.]+$/, ''), isGn = n => /\.goodnotes$/i.test(n), both = new Set(names.filter(isGn).map(base));
+  let n = 0;
+  for (const name of names) {
+    toast(`Importo ${++n} di ${names.length}…`, 120000);
+    if (!isGn(name) && both.has(base(name))) continue; // backup in entrambi i formati: il PDF serve solo se l'altro non si legge
+    const dir = name.split('/').slice(0, -1).pop() || titleOf(file.name), title = titleOf(name);
+    const pdf = async k => ids.push(await importPdf(new Blob([await z.get(k)()], { type: 'application/pdf' }), title, dir));
+    try {
+      if (!isGn(name)) await pdf(name);
+      else await goodnotes(await unzip(new Blob([await z.get(name)()])), title, dir);
+    } catch (err) {
+      const twin = isGn(name) && names.find(k => !isGn(k) && base(k) === base(name));
+      if (twin) await pdf(twin).then(() => errors.push(`${title}: importato dal PDF, scrittura non modificabile`), e => errors.push(`${title}: ${e.message}`));
+      else errors.push(`${title}: ${err.message}`);
+    }
+  }
 }
 
 async function importFiles(files) {
@@ -119,14 +198,14 @@ async function importFiles(files) {
   for (const f of files) {
     if (f.type.startsWith('image/')) continue;
     try {
-      if (/\.goodnotes$/i.test(f.name)) errors.push(GOODNOTES);
-      else if (/\.zip$/i.test(f.name) || f.type.includes('zip')) ids.push(...await importZip(f));
+      if (/\.(zip|goodnotes)$/i.test(f.name) || f.type.includes('zip')) await importZip(f, ids, errors);
       else ids.push(await importPdf(await toPdf(f), titleOf(f.name)));
     } catch (err) { errors.push(`${f.name}: ${err.message}`); }
   }
   try { if (imgs.length) ids.push(await importImages(imgs)); } catch (err) { errors.push('Immagini: ' + err.message); }
   if (ids.length) sync.schedule(0);
-  toast([ids.length > 1 ? `Importati ${ids.length} quaderni` : '', ...errors].filter(Boolean).join(' · ') || 'Importato', errors.length ? 9000 : 2500);
+  toast(ids.length > 1 ? `Importati ${ids.length} quaderni` : ids.length ? 'Importato' : 'Niente da importare', 2500);
+  if (errors.length) alert('Da controllare:\n\n' + errors.join('\n')); // resta finché non lo leggi, a differenza del toast
   if (ids.length === 1) location.hash = '#/nb/' + ids[0];
   else renderLib();
 }

@@ -1,30 +1,36 @@
 // Import di file esterni: archivi zip (export GoodNotes, ma anche .docx e .pptx lo sono),
 // immagini come pagine, Word e PowerPoint convertiti in PDF da annotare.
 import { uid, A4 } from './ink.js';
-import { winAnsi } from './pdfdoc.js';
+import { winAnsi, loadPdf } from './pdfdoc.js';
 
 // ---------- zip ----------
 
-// Restituisce Map nome -> funzione che legge il contenuto (Uint8Array).
+// Restituisce Map nome -> funzione che legge il contenuto (Uint8Array). Legge a pezzi dal file:
+// un backup di GoodNotes può pesare più della memoria dell'iPad.
 // shortcut: niente zip64, quindi archivi oltre 4 GB o con più di 65535 file non si aprono.
-export function unzip(buf) {
-  const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
-  let e = u8.length - 22;
-  while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+export async function unzip(blob) {
+  const part = async (a, b) => new Uint8Array(await blob.slice(a, b).arrayBuffer());
+  const base = Math.max(0, blob.size - 65557), tail = await part(base), td = new DataView(tail.buffer);
+  let e = tail.length - 22;
+  while (e >= 0 && td.getUint32(e, true) !== 0x06054b50) e--;
   if (e < 0) throw new Error('archivio zip non valido');
+  const count = td.getUint16(e + 10, true), size = td.getUint32(e + 12, true), start = td.getUint32(e + 16, true);
+  if (start === 0xffffffff || count === 0xffff) throw new Error('archivio oltre 4 GB: esporta meno quaderni alla volta');
+  const cd = await part(start, start + size), dv = new DataView(cd.buffer);
   const out = new Map(), dec = new TextDecoder();
-  let o = dv.getUint32(e + 16, true);
-  for (let n = dv.getUint16(e + 10, true); n > 0; n--) {
-    if (dv.getUint32(o, true) !== 0x02014b50) throw new Error('archivio zip non valido');
-    const method = dv.getUint16(o + 10, true), size = dv.getUint32(o + 20, true);
+  for (let n = count, o = 0; n > 0; n--) {
+    if (o + 46 > cd.length || dv.getUint32(o, true) !== 0x02014b50) throw new Error('archivio zip non valido');
+    const method = dv.getUint16(o + 10, true), len = dv.getUint32(o + 20, true), lh = dv.getUint32(o + 42, true);
     const nlen = dv.getUint16(o + 28, true), skip = dv.getUint16(o + 30, true) + dv.getUint16(o + 32, true);
-    const name = dec.decode(u8.subarray(o + 46, o + 46 + nlen)), lh = dv.getUint32(o + 42, true);
-    const start = lh + 30 + dv.getUint16(lh + 26, true) + dv.getUint16(lh + 28, true);
-    const data = u8.subarray(start, start + size);
+    const name = dec.decode(cd.subarray(o + 46, o + 46 + nlen));
     if (!name.endsWith('/')) {
-      out.set(name, () => (method === 0 ? Promise.resolve(data)
-        : method === 8 ? inflate(data) : Promise.reject(new Error('compressione zip non supportata'))));
+      out.set(name, async () => {
+        const h = new DataView((await part(lh, lh + 30)).buffer), at = lh + 30 + h.getUint16(26, true) + h.getUint16(28, true);
+        const data = await part(at, at + len);
+        if (method === 0) return data;
+        if (method === 8) return inflate(data);
+        throw new Error('compressione zip non supportata');
+      });
     }
     o += 46 + nlen + skip;
   }
@@ -61,13 +67,38 @@ export async function imagePages(files) {
   return out;
 }
 
+// ---------- immagini e riempimenti di GoodNotes ----------
+
+const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) });
+
+// Immagine o PDF (gli adesivi lo sono) -> qualcosa che drawImage accetta. null se il browser non lo sa leggere.
+export async function picture(bytes, max = 1400) {
+  if (new TextDecoder().decode(bytes.subarray(0, 4)) !== '%PDF') return createImageBitmap(new Blob([bytes])).catch(() => null);
+  const doc = await loadPdf(new Blob([bytes])), pg = await doc.getPage(1), v = pg.getViewport({ scale: 1 });
+  const vp = pg.getViewport({ scale: max / Math.max(v.width, v.height) }), c = canvas(vp.width, vp.height);
+  await pg.render({ canvasContext: c.getContext('2d'), viewport: vp, background: 'rgba(0,0,0,0)' }).promise;
+  doc.destroy();
+  return c;
+}
+
+// Disegna in un elemento foto largo w x h punti. JPEG se è tutto opaco, PNG se c'è trasparenza: le pagine si sincronizzano, devono pesare poco.
+export function bake(x, y, w, h, i, draw, max = 1400) {
+  const s = Math.min(3, max / Math.max(w, h)), c = canvas(w * s, h * s), ctx = c.getContext('2d');
+  ctx.scale(c.width / w, c.height / h);
+  draw(ctx);
+  const px = ctx.getImageData(0, 0, c.width, c.height).data;
+  let clear = false;
+  for (let k = 3; k < px.length && !clear; k += 4) clear = px[k] < 250;
+  return { i, t: 'img', x, y, w, h, src: clear ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.85) };
+}
+
 // ---------- Word e PowerPoint -> PDF ----------
 // shortcut: conversione approssimata (testo, grassetto/corsivo, titoli, elenchi, tabelle come testo,
 // immagini PNG/JPEG/GIF/WebP). Font, colonne, forme, temi e animazioni si perdono:
 // per un risultato fedele va salvato in PDF da Word/PowerPoint e importato quello.
 
 export async function officeToPdf(file) {
-  const z = unzip(await file.arrayBuffer());
+  const z = await unzip(file);
   if (z.has('word/document.xml')) return docxToPdf(z);
   if (z.has('ppt/presentation.xml')) return pptxToPdf(z);
   throw new Error('non è un documento Word (.docx) o PowerPoint (.pptx)');
@@ -332,5 +363,5 @@ export async function toPdf(file) {
   if (file.type === 'application/pdf' || name.endsWith('.pdf')) return new Blob([await file.arrayBuffer()], { type: 'application/pdf' });
   if (name.endsWith('.docx') || name.endsWith('.pptx')) return officeToPdf(file);
   if (/\.(doc|ppt|pps)$/.test(name)) throw new Error('formato Office vecchio: salvalo come .docx/.pptx o come PDF');
-  throw new Error('formato non supportato (vanno bene PDF, immagini, .docx, .pptx, .zip)');
+  throw new Error('formato non supportato (vanno bene PDF, immagini, .docx, .pptx, .goodnotes, .zip)');
 }

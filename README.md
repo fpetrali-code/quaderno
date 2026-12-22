@@ -16,7 +16,7 @@ Costi: zero. Il codice gira su un hosting statico gratuito (GitHub Pages o Cloud
 - Caselle di testo e foto (anche dalla fotocamera dell'iPad)
 - Import di PDF su cui scrivere sopra, anche più file insieme
 - Import di immagini (una pagina per foto), Word (.docx) e PowerPoint (.pptx) convertiti in PDF: la conversione è approssimata, per un risultato fedele salva prima in PDF
-- Storico da GoodNotes: in GoodNotes seleziona i quaderni, Esporta → PDF, poi importa i PDF o lo zip (le cartelle dello zip diventano cartelle). La scrittura arriva come parte del PDF, quindi si annota sopra ma non si modifica tratto per tratto. I file .goodnotes non si leggono fuori da GoodNotes.
+- Storico da GoodNotes: "Importa" legge i quaderni `.goodnotes` e gli zip del backup (le cartelle dello zip diventano cartelle). Tratti, testi, forme e foto restano modificabili, lo sfondo e le registrazioni arrivano con il quaderno. Non passano i "documenti di testo" di GoodNotes: per quelli usa l'export in PDF. Alla fine l'app elenca gli elementi che non è riuscita a leggere. Il formato non è pubblico: il lettore segue la [descrizione di goodnotes-codec](https://github.com/Taylor-Nilsen/goodnotes-codec) e un aggiornamento di GoodNotes può richiedere modifiche.
 - Pagine aggiunte a un quaderno esistente da immagini, PDF, Word o PowerPoint (pulsante "Aggiungi pagina")
 - Registrazione audio (microfono nella barra) e allegati di qualsiasi tipo (graffetta): restano nel quaderno e si sincronizzano
 - Condivisione: dal menu ⋯ di un quaderno, "Condividi…" con l'email di un'altra persona che ha un account Quaderno. Lo vede e lo modifica in "Condivisi con me"; puoi togliere la condivisione quando vuoi
