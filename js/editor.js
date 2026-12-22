@@ -902,31 +902,70 @@ $('#file-any').onchange = async e => {
   if (fs.length) { await saveNb(); renderFiles(); }
 };
 
-// shortcut: su iPad la registrazione si ferma se l'app va in background o lo schermo si blocca (limite di Safari).
-async function startRec() {
-  if (rec || !nb) return;
-  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('Registrazione audio non supportata da questo browser');
-  let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast('Microfono non disponibile: controlla il permesso nelle impostazioni'); }
+// Un registratore ha solo stop(), che restituisce l'audio. Nel browser usa MediaRecorder.
+async function webRecorder() {
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('Registrazione audio non supportata da questo browser');
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    .catch(() => { throw new Error('Microfono non disponibile: controlla il permesso nelle impostazioni'); });
   // audio/mp4 prima: è l'unico che Safari registra e lo riproducono tutti
   const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(m => MediaRecorder.isTypeSupported(m)) || '';
-  const mr = new MediaRecorder(stream, { audioBitsPerSecond: 64000, ...(mime ? { mimeType: mime } : {}) }), chunks = [], nbId = nb.id, t0 = Date.now();
+  const mr = new MediaRecorder(stream, { audioBitsPerSecond: 64000, ...(mime ? { mimeType: mime } : {}) }), chunks = [];
   mr.ondataavailable = e => e.data.size && chunks.push(e.data);
-  mr.onstop = () => saveRec(nbId, new Blob(chunks, { type: (mr.mimeType || mime || 'audio/mp4').split(';')[0] }), Date.now() - t0);
+  const done = new Promise(res => { mr.onstop = () => res(new Blob(chunks, { type: (mr.mimeType || mime || 'audio/mp4').split(';')[0] })); });
   mr.start(1000);
-  const tick = () => { $('#rec-time').textContent = fmtDur((Date.now() - t0) / 1000); };
-  rec = { mr, stream, timer: setInterval(tick, 500) };
-  tick();
-  recUi();
+  return {
+    stop() {
+      if (mr.state !== 'inactive') mr.stop(); // già ferma se il microfono si è scollegato
+      stream.getTracks().forEach(t => t.stop());
+      return done;
+    },
+  };
 }
 
-function stopRec() {
+// Nell'app registra il codice nativo: l'app per iPad aperta su Mac non offre il microfono alla pagina web.
+async function nativeRecorder() {
+  await native('startRecording');
+  return {
+    async stop() {
+      const { path } = await native('stopRecording');
+      // niente controllo su res.ok: per i file audio Capacitor risponde senza codice di stato (se il file manca, fetch fallisce)
+      const data = await (await fetch(window.Capacitor.convertFileSrc(path))).arrayBuffer();
+      if (!data.byteLength) throw new Error('il file audio è vuoto');
+      return new Blob([data], { type: 'audio/mp4' });
+    },
+  };
+}
+
+// shortcut: su iPad la registrazione si ferma se l'app va in background o lo schermo si blocca.
+let recStarting = false; // mentre il sistema chiede il permesso un secondo tocco non deve aprire un'altra registrazione
+async function startRec() {
+  if (rec || recStarting || !nb) return;
+  const nbId = nb.id;
+  recStarting = true;
+  try {
+    const recorder = await (isNative ? nativeRecorder() : webRecorder());
+    if (nb?.id !== nbId) { await recorder.stop(); return; } // quaderno chiuso durante la richiesta del permesso
+    const t0 = Date.now(), tick = () => { $('#rec-time').textContent = fmtDur((Date.now() - t0) / 1000); };
+    rec = { recorder, nbId, t0, timer: setInterval(tick, 500) };
+    tick();
+    recUi();
+  } catch (e) {
+    toast(String(e.message || e), 6000);
+  } finally {
+    recStarting = false;
+  }
+}
+
+async function stopRec() {
   if (!rec) return;
-  clearInterval(rec.timer);
-  rec.mr.stop();
-  rec.stream.getTracks().forEach(t => t.stop());
+  const { recorder, nbId, t0, timer } = rec, ms = Date.now() - t0;
+  clearInterval(timer);
   rec = null;
   recUi();
+  try {
+    await saveRec(nbId, await recorder.stop(), ms);
+    if (isNative) await native('discardRecording'); // ora l'audio è nell'archivio dell'app
+  } catch (e) { toast('Registrazione non salvata: ' + (e.message || e), 6000); }
 }
 
 function recUi() {

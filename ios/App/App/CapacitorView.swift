@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import Capacitor
 import Speech
+import AVFoundation
 import Vision
 import Translation
 #if canImport(FoundationModels)
@@ -61,6 +62,9 @@ public class QuadernoPlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "Quaderno"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "startRecording", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stopRecording", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "discardRecording", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "speechLocales", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "transcribe", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "aiStatus", returnType: CAPPluginReturnPromise),
@@ -91,6 +95,62 @@ public class QuadernoPlugin: CAPPlugin, CAPBridgedPlugin {
             sheet.completionWithItemsHandler = { _, _, _, _ in call.resolve() }
             vc.present(sheet, animated: true)
         }
+    }
+
+    private var recorder: AVAudioRecorder?
+    private let recordingURL = FileManager.default.temporaryDirectory.appendingPathComponent("registrazione.m4a")
+
+    // Registra dal microfono in un file temporaneo: la pagina lo legge dopo stopRecording e lo toglie con discardRecording.
+    @objc func startRecording(_ call: CAPPluginCall) {
+        AVAudioSession.sharedInstance().requestRecordPermission { granted in
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return call.reject("app non pronta") }
+                guard granted else {
+                    return call.reject("Permesso del microfono negato: attivalo per GrafiteNote nelle impostazioni Privacy > Microfono")
+                }
+                guard self.recorder == nil else { return call.reject("C'è già una registrazione in corso") }
+                do {
+                    try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+                    try AVAudioSession.sharedInstance().setActive(true)
+                    // AAC mono a 64 kbit/s: basta per la voce e un'ora pesa circa 29 MB, sotto il limite di 50 della sync
+                    let rec = try AVAudioRecorder(url: self.recordingURL, settings: [
+                        AVFormatIDKey: Int(kAudioFormatMPEG4AAC), AVSampleRateKey: 44100,
+                        AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64000
+                    ])
+                    guard rec.record() else {
+                        self.releaseMicrophone()
+                        return call.reject("Il microfono non si avvia: controlla che ce ne sia uno collegato")
+                    }
+                    self.recorder = rec
+                    call.resolve()
+                } catch {
+                    self.releaseMicrophone()
+                    call.reject("Registrazione non riuscita: \(error.localizedDescription)", nil, error)
+                }
+            }
+        }
+    }
+
+    @objc func stopRecording(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, let rec = self.recorder else { return call.reject("nessuna registrazione in corso") }
+            rec.stop()
+            self.recorder = nil
+            self.releaseMicrophone()
+            call.resolve(["path": self.recordingURL.absoluteString])
+        }
+    }
+
+    @objc func discardRecording(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { [weak self] in
+            if let self = self, self.recorder == nil { try? FileManager.default.removeItem(at: self.recordingURL) }
+            call.resolve()
+        }
+    }
+
+    // Spegne l'indicatore del microfono e ridà l'audio alle altre app; se fallisce la registrazione resta valida.
+    private func releaseMicrophone() {
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     // Lingue del riconoscimento vocale di iPadOS, con il nome in italiano; offline = trascrive senza internet.
