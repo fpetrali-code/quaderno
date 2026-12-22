@@ -158,17 +158,18 @@ async function importGoodnotes(z, title, fold = folder === SHARED ? '' : folder)
   await db.putMany('pages', pages);
   await db.put('notebooks', { id, title, folder: fold, paper: 'blank', pdf: false, files, pages: pages.map(p => p.id), created, deleted: false, dirty: true, rev: 1 });
   for (const f of files) await sync.queueUpload(id, f.id, f.name); // dopo il quaderno: la sync scarta i file di un quaderno che non trova
-  return { id, lost };
+  return { id, lost, audio: files.filter(f => f.kind === 'audio').length };
 }
 
 const r1 = n => Math.round(n * 10) / 10;
 
 // Export o backup di GoodNotes (o qualsiasi zip): un quaderno per file, nella cartella che aveva nello zip.
-async function importZip(file, ids, errors) {
+async function importZip(file, ids, errors, count) {
   const z = await unzip(file);
   const goodnotes = async (zip, title, dir) => {
-    const { id, lost } = await importGoodnotes(zip, title, dir);
+    const { id, lost, audio } = await importGoodnotes(zip, title, dir);
     ids.push(id);
+    count.audio += audio;
     if (lost) errors.push(`${title}: ${lost === 1 ? '1 elemento non importato' : lost + ' elementi non importati'}`);
   };
   if (z.has('index.notes.pb')) return goodnotes(z, titleOf(file.name)); // è un .goodnotes, qualunque estensione abbia
@@ -193,18 +194,20 @@ async function importZip(file, ids, errors) {
 }
 
 async function importFiles(files) {
-  const ids = [], errors = [], imgs = files.filter(f => f.type.startsWith('image/'));
+  const ids = [], errors = [], count = { audio: 0 }, imgs = files.filter(f => f.type.startsWith('image/'));
   toast('Importo…', 120000);
   for (const f of files) {
     if (f.type.startsWith('image/')) continue;
     try {
-      if (/\.(zip|goodnotes)$/i.test(f.name) || f.type.includes('zip')) await importZip(f, ids, errors);
+      if (/\.(zip|goodnotes)$/i.test(f.name) || f.type.includes('zip')) await importZip(f, ids, errors, count);
       else ids.push(await importPdf(await toPdf(f), titleOf(f.name)));
     } catch (err) { errors.push(`${f.name}: ${err.message}`); }
   }
   try { if (imgs.length) ids.push(await importImages(imgs)); } catch (err) { errors.push('Immagini: ' + err.message); }
   if (ids.length) sync.schedule(0);
-  toast(ids.length > 1 ? `Importati ${ids.length} quaderni` : ids.length ? 'Importato' : 'Niente da importare', 2500);
+  const done = ids.length > 1 ? `Importati ${ids.length} quaderni` : ids.length ? 'Importato' : 'Niente da importare';
+  if (count.audio) toast(`${done}, con ${count.audio === 1 ? '1 registrazione' : count.audio + ' registrazioni'}: aprile dalla graffetta nel quaderno`, 8000);
+  else toast(done, 2500);
   if (errors.length) alert('Da controllare:\n\n' + errors.join('\n')); // resta finché non lo leggi, a differenza del toast
   if (ids.length === 1) location.hash = '#/nb/' + ids[0];
   else renderLib();

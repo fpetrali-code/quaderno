@@ -80,9 +80,11 @@ async function run() {
   setStatus('syncing');
   try {
     await purgeUnshared(c, u);
-    await push(c, u);
+    await pushFiles(c, u);
+    await pushRows(c);
     const changed = await pull(c);
-    setStatus('ok');
+    if (fileError) setStatus('error', `quaderni aggiornati, ma alcuni file (audio, PDF, allegati) restano solo su questo dispositivo: ${fileError}`);
+    else setStatus('ok');
     if (changed.length) emit('pulled', changed);
   } catch (e) {
     console.error(e);
@@ -100,7 +102,24 @@ async function upload(c, path, blob, name) {
   if (error) throw error;
 }
 
-async function push(c, u) {
+// Un file rifiutato (es. spazio cloud finito) non deve fermare quaderni e pagine: resta in coda e si riprova
+// più tardi. L'attesa evita di rispedire centinaia di MB a ogni giro di sync, cioè ogni 15 secondi.
+const RETRY_FILES_MS = 10 * 60 * 1000;
+let filesBlockedUntil = 0, fileError = '';
+
+async function pushFiles(c, u) {
+  if (Date.now() < filesBlockedUntil) return;
+  fileError = '';
+  try {
+    await uploadQueued(c, u);
+  } catch (e) {
+    console.error(e);
+    fileError = e.message || String(e);
+    filesBlockedUntil = Date.now() + RETRY_FILES_MS;
+  }
+}
+
+async function uploadQueued(c, u) {
   for (const nb of (await db.all('notebooks')).filter(n => n.pdfPending && !n.deleted)) {
     const blob = await db.get('files', nb.id);
     if (blob) await upload(c, `${nb.owner || u.id}/${nb.id}.pdf`, blob, nb.title);
@@ -112,6 +131,9 @@ async function push(c, u) {
     if (n && !n.deleted && blob) await upload(c, `${n.owner || u.id}/${n.id}/${fid}`, blob, mark.name || 'file');
     await db.del('files', k);
   }
+}
+
+async function pushRows(c) {
   for (const store of ['notebooks', 'pages']) {
     const dirty = (await db.all(store)).filter(r => r.dirty);
     for (let i = 0; i < dirty.length; i += 20) {
@@ -181,7 +203,7 @@ async function download(path, key) {
 export const fetchPdf = n => download(u => `${n.owner || u.id}/${n.id}.pdf`, n.id);
 export const fetchFile = (n, fid) => download(u => `${n.owner || u.id}/${n.id}/${fid}`, fid);
 
-export async function syncNow() { clearTimeout(timer); await run(); }
+export async function syncNow() { clearTimeout(timer); filesBlockedUntil = 0; await run(); }
 
 export async function shareNotebook(nbId, email) {
   const { error } = await client().rpc('share_notebook', { nb_id: nbId, target_email: email });
