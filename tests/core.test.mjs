@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  outline, svgPath, addPoint, bbox, hitStroke, inPoly, lassoPick, transform, shapePoints, recognizeShape, wrapText, paperMarks, holeMarks, PAPERS, A4,
+  outline, svgPath, addPoint, bbox, hitStroke, inPoly, lassoPick, transform, shapePoints, recognizeShape, wrapText, paperMarks, holeMarks, PAPERS, A4, cleanPage, cleanNotebook,
 } from '../js/ink.js';
 import { afterPush, takeRemote } from '../js/sync.js';
 import { exportPdf } from '../js/pdfdoc.js';
@@ -310,4 +310,16 @@ test('forme a mano: linea, rettangolo ed ellisse si raddrizzano, la scrittura no
   assert.equal(recognizeShape(shapePoints('ellipse', 0, 0, 8, 8)), null); // una "o"
   assert.equal(recognizeShape(Array.from({ length: 60 }, (_, i) => [i * 2, 20 * Math.sin(i / 3), 0.5]).flat()), null); // onda
   assert.equal(recognizeShape(shapePoints('line', 0, 0, 0, 80).concat(shapePoints('line', 0, 80, 60, 80))), null); // una "L"
+});
+
+test('righe dal server: contenuti ostili o malformati di un quaderno condiviso vengono ripuliti', () => {
+  const bad = '"><img src=x onerror=alert(1)>', img = src => ({ i: 'x', t: 'img', src });
+  const good = [stroke([[1, 2]]), { t: 'text', c: '#000000', v: 'ciao' }, img('data:image/png;base64,AA')];
+  const p = cleanPage({ id: 'P', bg: 'lines', pc: bad, items: [...good, null, 7, img('https://spia.example/a.png'), img('C:/segreto.png'), { t: 'text', c: '#000000', v: {} }, stroke([[1, 2]], { c: bad }), stroke([['a', 2]])] });
+  assert.equal(p.pc, '');
+  assert.deepEqual(p.items, good);
+  assert.deepEqual(cleanPage({ bg: 'blank', pc: '#fbf6e9', items: null }).items, []);
+  const n = cleanNotebook({ id: 'N', title: null, folder: 'Casa', pages: ['a-1', bad, 3.5, null], files: [{ id: bad, name: 'x' }, { id: 'f1', name: 5, size: 2 }, null] });
+  assert.deepEqual(n, { id: 'N', title: '', folder: 'Casa', pages: ['a-1'], files: [{ id: 'f1', name: '5', size: 2 }] });
+  assert.deepEqual(cleanNotebook({ pages: null, files: null }).pages, []);
 });

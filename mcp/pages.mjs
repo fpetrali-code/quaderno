@@ -1,12 +1,13 @@
 // Parti pure del connettore (senza rete): pagina -> SVG, testo -> pagine, intervalli di pagine.
-import { paperMarks, holeMarks, outline, svgPath, wrapText, uid, A4, HL_ALPHA, PAPER_COLOR, LABEL_COLOR, HOLE_COLOR } from '../js/ink.js';
+import { paperMarks, holeMarks, outline, svgPath, wrapText, uid, cleanPage, A4, HL_ALPHA, PAPER_COLOR, LABEL_COLOR, HOLE_COLOR } from '../js/ink.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 // shortcut: larghezza media di Helvetica al posto della misura vera, va bene per l'a capo approssimato
 const measure = s => t => t.length * s * 0.52;
 
 // La pagina come la vedi nell'app (carta, tratti, testi, foto). Le pagine PDF hanno fondo bianco: il loro testo va a parte.
-export function pageSvg(p) {
+export function pageSvg(raw) {
+  const p = cleanPage(raw); // può averla scritta un altro: niente immagini dal disco o dalla rete
   const { w, h } = p, out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`,
     `<rect width="${w}" height="${h}" fill="${p.bg !== 'pdf' && p.pc ? p.pc : '#fff'}"/>`];
   if (p.bg !== 'pdf') {

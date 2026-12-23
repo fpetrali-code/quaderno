@@ -108,6 +108,18 @@ export function addPoint(s, x, y, pr) {
 const rule = (L, x0, x1, y0, y1, sp = 26) => { for (let y = y0; y < y1; y += sp) L.push([x0, y, x1, y]); };
 const box = (L, x0, y0, x1, y1) => L.push([x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]);
 
+// Righe che arrivano dal server o da un file: le può aver scritte chiunque condivida un quaderno, anche senza usare l'app.
+const isId = x => typeof x === 'string' && /^[\w-]{1,64}$/.test(x), HEX = /^#[0-9a-f]{6}$/i, COLOR = /^#[0-9a-f]{3,8}$/i;
+export const cleanItems = items => (Array.isArray(items) ? items : []).filter(it => it && typeof it === 'object' && (it.t === 'img'
+  ? String(it.src).startsWith('data:image/')
+  : COLOR.test(it.c) && (it.t === 'text' ? typeof it.v === 'string' : Array.isArray(it.p) && it.p.every(Number.isFinite))));
+export const cleanPage = p => ({ ...p, bg: String(p.bg), pc: HEX.test(p.pc) ? p.pc : '', items: cleanItems(p.items) });
+export const cleanNotebook = n => ({
+  ...n, title: String(n.title ?? ''), folder: String(n.folder ?? ''),
+  pages: (Array.isArray(n.pages) ? n.pages : []).filter(isId),
+  files: (Array.isArray(n.files) ? n.files : []).filter(f => f && isId(f.id)).map(f => ({ ...f, name: String(f.name || 'file') })),
+});
+
 // Segni della carta in coordinate pagina: L linee, D punti, C cerchi [x, y, raggio], T etichette [x, y, testo].
 export function paperMarks(kind, w, h) {
   const L = [], D = [], C = [], T = [], M = 36, wide = w > h;

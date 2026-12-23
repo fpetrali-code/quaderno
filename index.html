@@ -2,6 +2,9 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
+<!-- Solo codice dell'app e solo i servizi usati: un quaderno condiviso non può eseguire altro né contattare altri siti.
+     capacitor://localhost è l'app iPad; dopo Graph, gli indirizzi da cui OneDrive scarica i file. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' capacitor://localhost; script-src 'self' capacitor://localhost 'wasm-unsafe-eval'; style-src 'self' capacitor://localhost 'unsafe-inline'; img-src 'self' capacitor://localhost data: blob:; media-src blob:; font-src 'self' capacitor://localhost data:; connect-src 'self' capacitor://localhost https://astcyhfgkmvpgmiikxsw.supabase.co wss://astcyhfgkmvpgmiikxsw.supabase.co https://login.microsoftonline.com https://graph.microsoft.com https://*.sharepoint.com https://*.1drv.com https://*.microsoftpersonalcontent.com https://oauth2.googleapis.com https://www.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>GrafiteNote</title>
 <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
@@ -30,6 +33,7 @@
     <button id="btn-drive" hidden>Archivio</button>
     <button id="btn-account"><span class="dot" data-s="off"></span><span id="acct-label">Accedi</span></button>
   </header>
+  <ul id="invites" aria-label="Inviti"></ul>
   <a id="resume" hidden></a>
   <div id="grid"></div>
 </section>
@@ -162,7 +166,7 @@
   <h2>Allegati e registrazioni</h2>
   <ul id="files-list"></ul>
   <label id="files-lang-row" hidden>Lingua della trascrizione <select id="files-lang"></select></label>
-  <div class="actions"><button id="files-add">Allega file</button><button id="files-rec">Registra audio</button><button class="primary" onclick="this.closest('dialog').close()">Chiudi</button></div>
+  <div class="actions"><button id="files-add">Allega file</button><button id="files-rec">Registra audio</button><button class="primary" id="files-close">Chiudi</button></div>
 </dialog>
 
 <dialog id="dlg-sharenb">

@@ -1,6 +1,7 @@
 // Formato .grafitenote: uno zip con quaderno.json e i file (PDF di origine, audio, allegati).
 // È una copia completa: si riapre e si modifica, a differenza del PDF.
 import { unzip } from './importers.js';
+import { cleanPage } from './ink.js';
 
 const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? (n >>> 1) ^ 0xedb88320 : n >>> 1; return n >>> 0; });
 const crc32 = b => { let c = 0xffffffff; for (const x of b) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
@@ -66,9 +67,7 @@ export async function unpackNotebook(blob, uid) {
     files.push({ ...f, id: fid, kind, name: String(f.name || 'file'), size: b.size, ...(f.dur && { dur: Number(f.dur) || 0 }) });
   }
   const pages = src.map(p => ({
-    ...p, id: uid(), nb: id, ...sync, w: Number(p.w) || 595, h: Number(p.h) || 842, ...(p.pf && { pf: ids.get(p.pf) }),
-    pc: /^#[0-9a-f]{6}$/i.test(p.pc) ? p.pc : '',
-    items: (Array.isArray(p.items) ? p.items : []).filter(it => it.t !== 'img' || String(it.src).startsWith('data:image/')),
+    ...cleanPage(p), id: uid(), nb: id, ...sync, w: Number(p.w) || 595, h: Number(p.h) || 842, ...(p.pf && { pf: ids.get(p.pf) }),
   }));
   const notebook = {
     id, title: String(n.title || 'Quaderno'), folder: String(n.folder || ''), paper: n.paper, pdf: !!n.pdf, ...(n.pdf && { pdfPending: true }),

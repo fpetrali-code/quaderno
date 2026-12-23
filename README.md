@@ -19,7 +19,7 @@ Costi: zero. Il codice gira su un hosting statico gratuito (GitHub Pages o Cloud
 - Storico da GoodNotes: "Importa" legge i quaderni `.goodnotes` e gli zip del backup (le cartelle dello zip diventano cartelle). Tratti, testi, forme e foto restano modificabili, lo sfondo e le registrazioni arrivano con il quaderno. Non passano i "documenti di testo" di GoodNotes: per quelli usa l'export in PDF. Alla fine l'app elenca gli elementi che non è riuscita a leggere. Il formato non è pubblico: il lettore segue la [descrizione di goodnotes-codec](https://github.com/Taylor-Nilsen/goodnotes-codec) e un aggiornamento di GoodNotes può richiedere modifiche.
 - Pagine aggiunte a un quaderno esistente da immagini, PDF, Word o PowerPoint (pulsante "Aggiungi pagina")
 - Registrazione audio (microfono nella barra) e allegati di qualsiasi tipo (graffetta): restano nel quaderno e si sincronizzano
-- Condivisione: dal menu ⋯ di un quaderno, "Condividi…" con l'email di un'altra persona che ha un account Quaderno. Lo vede e lo modifica in "Condivisi con me"; puoi togliere la condivisione quando vuoi
+- Condivisione: dal menu ⋯ di un quaderno, "Condividi…" con l'email di un'altra persona che ha un account Quaderno. Quando accetta l'invito lo vede e lo modifica in "Condivisi con me" (anche svuotando o eliminando pagine, quindi condividi con chi ti fidi); puoi togliere la condivisione quando vuoi
 - Export in PDF: su iPad apre il foglio di condivisione (AirDrop verso il Mac, File, Mail), su computer scarica il file
 - Pannello pagine con miniature: sposta, duplica, elimina pagine
 - Cartelle nella libreria: "Nuova cartella" per crearle, menu ⋯ per rinominarle, unirle o eliminarle (i quaderni restano). Le cartelle ancora vuote si vedono solo sul dispositivo dove le crei
@@ -57,7 +57,7 @@ Costi: zero. Il codice gira su un hosting statico gratuito (GitHub Pages o Cloud
 
    La chiave anon è fatta per stare nel codice pubblico: i dati sono protetti dalle regole dello schema (ognuno vede solo i propri). Non usare mai la chiave `service_role`.
 
-5. In **Authentication > Sign In / Providers > Email** puoi togliere "Confirm email" se non vuoi la mail di conferma. Se la lasci, imposta in **Authentication > URL Configuration** come Site URL l'indirizzo dell'app (punto 2).
+5. In **Authentication > Sign In / Providers > Email** lascia attivo "Confirm email" (senza, chiunque potrebbe registrarsi con l'email di un altro e ricevere i quaderni destinati a lui). Quando chi ti serve si è registrato, spegni "Allow new users to sign up". Imposta in **Authentication > URL Configuration** come Site URL l'indirizzo dell'app (punto 2).
 
 ### 2. Pubblica l'app (GitHub Pages)
 
@@ -139,7 +139,7 @@ Esempi: "riassumi il quaderno Fisica", "cerca dove ho scritto preventivo", "crea
 
 ## Limiti da sapere
 
-- Se modifichi la stessa pagina da due dispositivi nello stesso momento, resta l'ultima versione salvata. Pagine diverse dello stesso quaderno non danno problemi.
+- Se modifichi la stessa pagina da due dispositivi nello stesso momento, resta l'ultima versione salvata. Se due dispositivi aggiungono, tolgono o spostano pagine dello stesso quaderno nello stesso momento, vale l'ultimo elenco salvato e una pagina nuova può non comparire.
 - La gomma cancella tratti interi, non porzioni.
 - Le foto si salvano in JPEG: i PNG trasparenti diventano a fondo bianco.
 - Sulle pagine PDF ruotate l'inchiostro nell'export può finire spostato.

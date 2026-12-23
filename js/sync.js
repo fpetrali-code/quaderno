@@ -3,6 +3,7 @@
 // shortcut: vince l'ultima scrittura per pagina intera; se due dispositivi modificano la stessa
 // pagina nello stesso momento, una delle due modifiche si perde. Basta finché scrivi da un dispositivo alla volta.
 import * as db from './db.js';
+import { cleanPage, cleanNotebook } from './ink.js';
 import { CONFIG } from '../config.js';
 
 let sb = null, busy = false, again = false, timer = null;
@@ -17,7 +18,9 @@ export const configured = () => !!(CONFIG.supabaseUrl && CONFIG.supabaseKey);
 
 export function client() {
   if (!sb && configured() && globalThis.supabase) {
-    sb = globalThis.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
+    sb = globalThis.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
+      auth: { detectSessionInUrl: false }, // altrimenti un link potrebbe farti entrare nell'account di chi lo ha scritto
+    });
   }
   return sb;
 }
@@ -118,7 +121,8 @@ async function run() {
     await pushFiles(c, u);
     if (await pushRows(c) && channel?.state === 'joined') channel.send({ type: 'broadcast', event: 'saved', payload: {} });
     const changed = await pull(c);
-    if (fileError) setStatus('error', `quaderni aggiornati, ma alcuni file (audio, PDF, allegati) restano solo su questo dispositivo: ${fileError}`);
+    if (rowError) setStatus('error', 'il cloud ha rifiutato alcune pagine o quaderni, che restano su questo dispositivo: ' + rowError);
+    else if (fileError) setStatus('error', `quaderni aggiornati, ma alcuni file (audio, PDF, allegati) restano solo su questo dispositivo: ${fileError}`);
     else setStatus('ok');
     if (changed.length) emit('pulled', changed);
   } catch (e) {
@@ -133,8 +137,8 @@ async function run() {
 // Un file troppo grande resta solo su questo dispositivo: avvisa e non blocca il resto della sync.
 async function upload(c, path, blob, name) {
   if (blob.size > MAX_FILE) { emit('warn', `"${name}" supera i 50 MB: resta solo su questo dispositivo`); return; }
-  const { error } = await c.storage.from('pdf').upload(path, blob, { upsert: true, contentType: blob.type || 'application/octet-stream' });
-  if (error) throw error;
+  const { error } = await c.storage.from('pdf').upload(path, blob, { contentType: blob.type || 'application/octet-stream' });
+  if (error && !/exists|duplicate/i.test(error.message + error.error)) throw error; // i file non cambiano mai: se c'è già, è lo stesso
 }
 
 // Un file rifiutato (es. spazio cloud finito) non deve fermare quaderni e pagine: resta in coda e si riprova
@@ -168,14 +172,21 @@ async function uploadQueued(c, u) {
   }
 }
 
+// Una riga rifiutata (regole, spazio finito) resta in coda e non ferma le altre.
+let rowError = '';
 async function pushRows(c) {
   let sent = false;
+  rowError = '';
   for (const store of ['notebooks', 'pages']) {
     const dirty = (await db.all(store)).filter(r => r.dirty);
-    for (let i = 0; i < dirty.length; i += 20) {
-      const chunk = dirty.slice(i, i + 20);
+    const chunks = [];
+    for (let i = 0; i < dirty.length; i += 20) chunks.push(dirty.slice(i, i + 20));
+    while (chunks.length) {
+      const chunk = chunks.shift();
       const { data, error } = await c.from(store).upsert(chunk.map(strip)).select('id,updated_at');
-      if (error) throw error;
+      if (error && !error.code) throw error; // rete assente
+      if (error && chunk.length > 1) { chunks.unshift(...chunk.map(r => [r])); continue; }
+      if (error) { console.error(error); rowError = error.message; continue; }
       const rev = new Map(chunk.map(r => [r.id, r.rev || 0]));
       for (const row of data) await db.update(store, row.id, cur => afterPush(cur, rev.get(row.id), row));
       sent = true;
@@ -196,7 +207,8 @@ async function pull(c) {
       if (error) throw error;
       for (const { user_id, ...row } of data) {
         if (store === 'notebooks') row.owner = user_id;
-        if (await db.update(store, row.id, cur => takeRemote(cur, row) && row)) changed.push({ store, row });
+        const safe = store === 'notebooks' ? cleanNotebook(row) : cleanPage(row);
+        if (await db.update(store, row.id, cur => takeRemote(cur, row) && safe)) changed.push({ store, row: safe });
         if (row.updated_at > max) max = row.updated_at;
       }
       if (data.length < 500) break;
@@ -248,9 +260,21 @@ export async function shareNotebook(nbId, email) {
   if (error) throw error;
 }
 export async function sharesOf(nbId) {
-  const { data, error } = await client().from('shares').select('user_id,email').eq('nb', nbId).order('created_at');
+  const { data, error } = await client().from('shares').select('user_id,email,accepted').eq('nb', nbId).order('created_at');
   if (error) throw error;
   return data;
+}
+// Inviti da accettare: [{ nb, title, sender }].
+export async function invites() {
+  if (!navigator.onLine || !await user()) return [];
+  const { data, error } = await client().rpc('my_invites');
+  if (error) throw error;
+  return data;
+}
+export async function acceptInvite(nbId) {
+  const { error } = await client().rpc('accept_invite', { nb_id: nbId });
+  if (error) throw error;
+  schedule(0);
 }
 export async function unshare(nbId, userId) {
   const { error } = await client().from('shares').delete().eq('nb', nbId).eq('user_id', userId);

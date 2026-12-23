@@ -39,6 +39,7 @@ async function route() {
   renderLib();
   if (isNative) native('handoff').catch(() => {});
   refreshResume();
+  refreshInvites();
   setTimeout(indexInk, 4000);
   setTimeout(saveToDrive, 3000); // dopo che l'editor ha scritto le ultime modifiche
 }
@@ -377,7 +378,7 @@ async function refreshShares(msg = '') {
   $('#sharenb-status').textContent = msg || `Chi riceve "${shareNb.title}" lo vede e lo modifica con il suo account GrafiteNote.`;
   try {
     const list = await sync.sharesOf(shareNb.id);
-    $('#sharenb-list').innerHTML = list.map(s => `<li>${esc(s.email)} <button type="button" data-u="${s.user_id}">Togli</button></li>`).join('');
+    $('#sharenb-list').innerHTML = list.map(s => `<li>${esc(s.email)}${s.accepted ? '' : ' (in attesa)'} <button type="button" data-u="${s.user_id}">Togli</button></li>`).join('');
   } catch (err) { if (!msg) $('#sharenb-status').textContent = err.message; }
 }
 
@@ -398,8 +399,25 @@ $('#sharenb-form').addEventListener('submit', async e => {
     if (cur?.dirty || cur?.pdfPending) throw new Error('Il quaderno non è ancora sincronizzato: riprova tra qualche secondo.');
     await sync.shareNotebook(shareNb.id, email);
     e.target.reset();
-    refreshShares(`Condiviso con ${email}: lo trova in "${SHARED}".`);
+    refreshShares(`Invito mandato a ${email}: quando lo accetta trova il quaderno in "${SHARED}".`);
   } catch (err) { refreshShares(err.message); }
+});
+
+// Un quaderno condiviso entra nella libreria solo dopo che lo accetti.
+async function refreshInvites() {
+  const list = await sync.invites().catch(err => { console.warn(err); return []; });
+  $('#invites').innerHTML = list.map(v => `<li><span><b>${esc(v.sender)}</b> vuole condividere con te "${esc(v.title)}"</span>
+    <button data-a="no" data-id="${esc(v.nb)}">Rifiuta</button><button data-a="ok" data-id="${esc(v.nb)}" class="primary">Accetta</button></li>`).join('');
+}
+$('#invites').addEventListener('click', async e => {
+  const { a, id } = e.target.dataset;
+  if (!a) return;
+  try {
+    if (a === 'ok') await sync.acceptInvite(id);
+    else await sync.unshare(id, (await sync.user()).id);
+    toast(a === 'ok' ? `Accettato: tra poco lo trovi in "${SHARED}"` : 'Invito rifiutato');
+  } catch (err) { toast(err.message, 6000); }
+  refreshInvites();
 });
 
 $('#btn-new-folder').onclick = async () => { if (await createFolder()) renderLib(); };
@@ -594,6 +612,7 @@ $('#acct-form').addEventListener('submit', async e => {
     if (v === 'up' && !(await sync.signUp(email, pw))) return refreshAcct('Ti è arrivata una mail di conferma: apri il link, poi torna qui e premi Accedi.');
     if (v === 'out') await sync.signOut();
     await refreshAcct();
+    refreshInvites();
     if (v !== 'out') $('#dlg-account').close();
   } catch (err) {
     refreshAcct(err.message);
@@ -605,7 +624,7 @@ $('#acct-form').addEventListener('submit', async e => {
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 setInterval(() => document.visibilityState === 'visible' && sync.schedule(0), 15000);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync.schedule(0); if ($('#editor').hidden) refreshResume(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync.schedule(0); if ($('#editor').hidden) { refreshResume(); refreshInvites(); } } });
 addEventListener('online', () => sync.schedule(0));
 addEventListener('hashchange', route);
 route();

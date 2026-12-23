@@ -909,7 +909,7 @@ const fmtDur = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
 
 function renderFiles() {
   const list = (nb?.files || []).filter(f => f.kind !== 'pdf');
-  $('#files-list').innerHTML = list.length ? list.map(f => `<li data-id="${f.id}">
+  $('#files-list').innerHTML = list.length ? list.map(f => `<li data-id="${esc(f.id)}">
     <span class="f-kind">${f.kind === 'audio' ? 'Audio' : esc((f.name.split('.').pop() || 'file').slice(0, 4).toUpperCase())}</span>
     <span class="f-name"><b>${esc(f.name)}</b><small>${f.kind === 'audio' && f.dur ? fmtDur(f.dur) + ' · ' : ''}${fmtSize(f.size || 0)} · ${new Date(f.created).toLocaleDateString('it-IT')}</small></span>
     <button data-a="${f.kind === 'audio' ? 'play' : 'open'}">${f.kind === 'audio' ? 'Ascolta' : 'Apri'}</button>${f.kind === 'audio' && isNative ? '<button data-a="tx">Trascrivi</button>' : ''}
@@ -942,6 +942,7 @@ $('#files-list').addEventListener('click', async e => {
 
 $('#ed-files').onclick = () => { renderFiles(); loadLangs(); $('#dlg-files').showModal(); };
 $('#files-add').onclick = () => $('#file-any').click();
+$('#files-close').onclick = () => $('#dlg-files').close();
 $('#files-rec').onclick = () => (rec ? stopRec() : startRec());
 $('#ed-rec').onclick = () => (rec ? stopRec() : startRec());
 $('#rec-stop').onclick = () => stopRec();

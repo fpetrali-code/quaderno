@@ -83,7 +83,7 @@ export function paperSvg(kind, pc, holes, [w, h] = A4) {
   const { L, D, C } = paperMarks(kind, w, h);
   const d = L.map(([a, b, c, e]) => `M${a} ${b}L${c} ${e}`).join('') +
     C.map(([x, y, r]) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`).join('');
-  return `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true"><rect width="${w}" height="${h}" fill="${pc || '#fff'}"/>` +
+  return `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true"><rect width="${w}" height="${h}" fill="${esc(pc || '#fff')}"/>` +
     `<path d="${d}" stroke="${PAPER_COLOR}" stroke-width="5" fill="none"/><g fill="${PAPER_COLOR}">${D.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4"/>`).join('')}</g>` +
     (holes ? holeMarks(h).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="9" fill="${HOLE_COLOR}" stroke="${PAPER_COLOR}" stroke-width="3"/>`).join('') : '') + '</svg>';
 }
