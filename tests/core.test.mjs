@@ -28,6 +28,34 @@ test('addPoint scarta i punti troppo vicini', () => {
   assert.deepEqual(s.p, [0, 0, 0.5, 5, 5, 0.7]);
 });
 
+// Larghezza a metà di un tratto dritto, misurata di traverso alla sua direzione.
+function midWidth(t, dx, dy, pressure = 0.5) {
+  const pts = Array.from({ length: 41 }, (_, k) => [100 + dx * k * 2, 100 + dy * k * 2, pressure]);
+  const poly = outline({ t, w: 4, p: pts.flat() }), len = Math.hypot(dx, dy), [mx, my] = pts[20];
+  const near = poly.filter(([x, y]) => Math.abs((x - mx) * dx + (y - my) * dy) / len < 8);
+  const side = near.map(([x, y]) => ((x - mx) * -dy + (y - my) * dx) / len);
+  return Math.max(...side) - Math.min(...side);
+}
+
+test('stilografica: sottile lungo il taglio del pennino, piena di traverso, più larga se si preme', () => {
+  const thin = midWidth('fountain', 1, -1), full = midWidth('fountain', 1, 1);
+  assert.ok(full > thin * 1.7, `${full} contro ${thin}`);
+  assert.ok(midWidth('fountain', 1, 1, 0.9) > midWidth('fountain', 1, 1, 0.2) * 1.7);
+  assert.ok(Math.abs(midWidth('pen', 1, -1) - midWidth('pen', 1, 1)) < 0.1, 'la penna normale non dipende dalla direzione');
+});
+
+test('stilografica: anche un punto e un accento restano visibili', () => {
+  assert.ok(svgPath(outline({ t: 'fountain', w: 2, p: [20, 20, 0.5] })).length > 10);
+  const [x0, , x1] = outline({ t: 'fountain', w: 2, p: [20, 20, 0.5, 22, 21, 0.5] }).reduce(([a, , b], [x]) => [Math.min(a, x), 0, Math.max(b, x)], [Infinity, 0, -Infinity]);
+  assert.ok(x1 - x0 > 1.5);
+});
+
+test('stilografica: con pochi punti il tratto resta pieno al centro, non si assottiglia da un capo all\'altro', () => {
+  const poly = outline({ t: 'fountain', w: 4, p: [0, 0, 0.5, 50, 50, 0.5, 100, 100, 0.5] });
+  const widthAt = c => { const s = poly.filter(([x, y]) => Math.abs((x + y) / 2 - c) < 4).map(([x, y]) => (x - y) / Math.SQRT2); return Math.max(...s) - Math.min(...s); };
+  assert.ok(widthAt(20) > widthAt(50) * 0.9, `${widthAt(20)} contro ${widthAt(50)}`);
+});
+
 test('gomma: colpisce il tratto vicino, ignora quello lontano e testo/immagini', () => {
   const s = stroke([[0, 0], [100, 0]]);
   assert.ok(hitStroke(s, 50, 3, 3));

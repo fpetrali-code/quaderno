@@ -15,11 +15,12 @@ export const PAPERS = {
 export const PAPER_TONES = { '': 'Bianca', '#fbf6e9': 'Avorio', '#fff6c7': 'Gialla', '#e8f1fb': 'Azzurra', '#eaf6e4': 'Verde', '#fbe9ee': 'Rosa', '#ededed': 'Grigia' };
 
 // Elementi di una pagina (unità = punti PDF, y verso il basso):
-//   tratto {i, t:'pen'|'hl'|'shape', c, w, p:[x,y,pressione, ...], raw?} (raw = importato: punti già definitivi, da non smussare)
+//   tratto {i, t:'pen'|'fountain'|'hl'|'shape', c, w, p:[x,y,pressione, ...], raw?} (raw = importato: punti già definitivi, da non smussare)
 //   testo  {i, t:'text', x, y, w, h, s, c, v}
 //   foto   {i, t:'img', x, y, w, h, src}
 const OPTS = {
   pen: { thinning: 0.6, smoothing: 0.5, streamline: 0.45 },
+  fountain: { thinning: 1, smoothing: 0.6, streamline: 0.4 }, // thinning 1: la larghezza la decide tutta nibWidths
   hl: { thinning: 0, smoothing: 0.5, streamline: 0.5 },
   shape: { thinning: 0, smoothing: 0, streamline: 0 },
 };
@@ -30,7 +31,56 @@ export function points(s) {
   return a;
 }
 
+// Pennino della stilografica: tenuto a 45°, sottile quando si muove lungo il taglio e pieno di traverso.
+const NIB_ANGLE = -Math.PI / 4; // l'asse y va verso il basso
+const NIB_THIN = 0.5; // larghezza lungo il taglio rispetto a quella piena
+const NIB_INERTIA = 0.65; // quanto resta della larghezza precedente: evita gradini nelle curve strette
+
+// Punti con la larghezza al posto della pressione (0.5 = spessore scelto): conta quanto si preme e in che direzione.
+function nibWidths(pts) {
+  let prev = null;
+  return pts.map(([x, y, pressure], k) => {
+    const a = pts[Math.max(0, k - 2)], b = pts[Math.min(pts.length - 1, k + 2)];
+    const across = pts.length > 1 ? Math.abs(Math.sin(Math.atan2(b[1] - a[1], b[0] - a[0]) - NIB_ANGLE)) : 1;
+    const width = 0.55 * (0.3 + 1.4 * pressure) * (NIB_THIN + (1 - NIB_THIN) * across);
+    prev = prev === null ? width : prev * NIB_INERTIA + width * (1 - NIB_INERTIA);
+    return [x, y, Math.min(1, prev)];
+  });
+}
+
+const NIB_STEP = 3; // distanza massima tra due punti
+
+// Scrivendo in fretta i punti arrivano radi: ne aggiunge lungo la curva (Catmull-Rom), così larghezza e punte variano gradualmente.
+function densify(pts) {
+  const out = pts.slice(0, 1);
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1], b = pts[k], before = pts[k - 2] || a, after = pts[k + 1] || b;
+    const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / NIB_STEP);
+    for (let i = 1; i < n; i++) {
+      const t = i / n;
+      const curve = j => 0.5 * (2 * a[j] + (b[j] - before[j]) * t + (2 * before[j] - 5 * a[j] + 4 * b[j] - after[j]) * t * t + (3 * a[j] - before[j] - 3 * b[j] + after[j]) * t ** 3);
+      out.push([curve(0), curve(1), a[2] + (b[2] - a[2]) * t]);
+    }
+    out.push(b);
+  }
+  return out;
+}
+
+// Attacco e stacco affusolati, più corti nei tratti brevi perché punti e accenti restino visibili.
+function fountainOutline(s, last) {
+  const pts = densify(points(s));
+  let length = 0;
+  for (let k = 1; k < pts.length; k++) length += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+  const taper = max => (length > s.w * 2 ? Math.min(max, length * 0.2) : 0);
+  return getStroke(nibWidths(pts), {
+    size: s.w, ...OPTS.fountain, simulatePressure: false, last,
+    start: { taper: taper(s.w * 1.5) },
+    end: { taper: last ? taper(s.w * 3) : 0 }, // mentre si scrive la punta non si assottiglia sotto la matita
+  });
+}
+
 export function outline(s, last = true) {
+  if (s.t === 'fountain') return fountainOutline(s, last);
   return getStroke(points(s), { size: s.w, ...OPTS[s.t], ...(s.raw && { streamline: 0 }), simulatePressure: false, last });
 }
 
