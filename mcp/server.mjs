@@ -105,14 +105,14 @@ server.registerTool('leggi_quaderno', {
 
 server.registerTool('cerca', {
   title: 'Cerca nei quaderni',
-  description: 'Cerca una parola nei titoli, nelle cartelle e nel testo digitato dei quaderni. La scrittura a mano non è indicizzata: per quella leggi le pagine con leggi_quaderno.',
+  description: 'Cerca una parola nei titoli, nelle cartelle e nel testo dei quaderni, digitato o scritto a mano. La scrittura a mano viene letta dall\'app iPad, quindi può mancare o avere errori: in dubbio leggi le pagine con leggi_quaderno.',
   inputSchema: { testo: z.string().min(2).describe('Parola o frase da cercare') },
   annotations: { readOnlyHint: true },
 }, tool(async ({ testo }) => {
   const t = testo.toLowerCase();
   const [{ data: nbs, error }, { data: pgs, error: e2 }] = await Promise.all([
     sb.from('notebooks').select('id,title,folder,pages').eq('deleted', false),
-    sb.from('pages').select('id,nb,items').eq('deleted', false),
+    sb.from('pages').select('id,nb,items,txt').eq('deleted', false),
   ]);
   if (error || e2) throw error || e2;
   const hits = [];
@@ -123,12 +123,12 @@ server.registerTool('cerca', {
   for (const p of pgs) {
     const n = nbById.get(p.nb);
     if (!n) continue;
-    for (const v of typedText(p)) {
+    for (const v of [...typedText(p), p.txt || '']) {
       const k = v.toLowerCase().indexOf(t);
       if (k >= 0) hits.push(`- "${n.title}" pagina ${n.pages.indexOf(p.id) + 1} (id ${n.id}): …${v.slice(Math.max(0, k - 60), k + t.length + 60).replace(/\s+/g, ' ')}…`);
     }
   }
-  return ok(hits.length ? hits.slice(0, 50).join('\n') : `Nessun risultato per "${testo}" nel testo digitato.`);
+  return ok(hits.length ? hits.slice(0, 50).join('\n') : `Nessun risultato per "${testo}".`);
 }));
 
 const papers = Object.keys(PAPERS);

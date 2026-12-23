@@ -6,7 +6,7 @@ import { uid, A4 } from './ink.js';
 import { pdfPageSizes } from './pdfdoc.js';
 import { unzip, imagePages, toPdf, picture, bake } from './importers.js';
 import { readGoodnotes, toItem } from './goodnotes.js';
-import { $, esc, menu, toast, paperPicker, deliverFile, safeName } from './ui.js';
+import { $, esc, menu, toast, paperPicker, deliverFile, safeName, isNative } from './ui.js';
 import { describe, packNotebook, unpackNotebook } from './archive.js';
 import * as drive from './drive.js';
 import { SHARED, folderNames, checkFolderName } from './folders.js';
@@ -19,10 +19,10 @@ const COVERS = ['#232326', '#1f4d3f', '#6d1f2c', '#1d3557', '#7d6043', '#a34a2c'
 const cover = id => COVERS[Math.abs([...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0)) % COVERS.length];
 
 async function route() {
-  const m = location.hash.match(/^#\/nb\/([\w-]+)/);
+  const m = location.hash.match(/^#\/nb\/([\w-]+)(?:\/([\w-]+))?/) // #/nb/<quaderno>/<pagina>;
   if (m) {
     show('editor'); // prima di aprire: l'editor misura la larghezza disponibile
-    if (await editor.openNotebook(m[1])) {
+    if (await editor.openNotebook(m[1], m[2])) {
       // Indietro riporta alla cartella del quaderno, non all'inizio della libreria.
       me = (await sync.user().catch(() => null))?.id || null;
       const n = await db.get('notebooks', m[1]);
@@ -37,6 +37,9 @@ async function route() {
   editor.close();
   show('lib');
   renderLib();
+  if (isNative) native('handoff').catch(() => {});
+  refreshResume();
+  setTimeout(indexInk, 4000);
   setTimeout(saveToDrive, 3000); // dopo che l'editor ha scritto le ultime modifiche
 }
 
@@ -110,12 +113,25 @@ async function moveMenu(anchor, n) {
   ]);
 }
 
+// Pagine che contengono il testo cercato, digitato o scritto a mano: id quaderno -> [id pagina, ...]
+async function searchPages(q) {
+  const found = new Map();
+  for (const p of await db.all('pages')) {
+    if (!p.deleted && [p.txt, ...p.items.map(it => it.v)].some(t => t?.toLowerCase().replace(/\s+/g, ' ').includes(q))) found.set(p.nb, [...found.get(p.nb) || [], p.id]);
+  }
+  return found;
+}
+
+let libTurn = 0;
 async function renderLib() {
+  const turn = ++libTurn;
   me = (await sync.user().catch(() => null))?.id || null;
   const q = $('#search').value.trim().toLowerCase();
   const all = (await db.all('notebooks')).filter(n => !n.deleted).sort((a, b) => (b.created || '').localeCompare(a.created || ''));
+  const found = q.length > 2 ? await searchPages(q) : new Map();
+  if (turn !== libTurn) return; // nel frattempo la ricerca è cambiata
   let html = '', list;
-  if (q) list = all.filter(n => n.title.toLowerCase().includes(q));
+  if (q) list = all.filter(n => n.title.toLowerCase().includes(q) || n.pages.some(id => found.get(n.id)?.includes(id)));
   else {
     list = all.filter(n => folderOf(n) === folder);
     if (!folder) {
@@ -128,9 +144,10 @@ async function renderLib() {
       }).join('');
     }
   }
+  const hits = n => n.pages.filter(id => found.get(n.id)?.includes(id));
   html += list.map(n => `<div class="card">
-    <a class="cover" href="#/nb/${n.id}" style="--c:${cover(n.id)}"><span>${esc(n.title)}</span></a>
-    <div class="meta"><b>${esc(n.title)}</b><small>${n.pages.length} ${n.pages.length === 1 ? 'pagina' : 'pagine'}${n.pdf ? ' · PDF' : ''}${q && folderOf(n) ? ' · ' + esc(folderOf(n)) : ''}</small></div>
+    <a class="cover" href="#/nb/${n.id}${hits(n).length ? '/' + hits(n)[0] : ''}" style="--c:${cover(n.id)}"><span>${esc(n.title)}</span></a>
+    <div class="meta"><b>${esc(n.title)}</b><small>${hits(n).length ? 'Trovato a pag. ' + hits(n).slice(0, 5).map(id => n.pages.indexOf(id) + 1).join(', ') : `${n.pages.length} ${n.pages.length === 1 ? 'pagina' : 'pagine'}${n.pdf ? ' · PDF' : ''}`}${q && folderOf(n) ? ' · ' + esc(folderOf(n)) : ''}</small></div>
     <button class="more" data-id="${n.id}" aria-label="Opzioni per ${esc(n.title)}">⋯</button></div>`).join('');
   $('#grid').innerHTML = html || `<p class="empty">${q ? 'Nessun quaderno trovato.' : folder ? 'Cartella vuota. Tocca "Nuovo" per creare qui un quaderno, oppure spostane uno dal suo menu ⋯.' : 'Nessun quaderno. Crea il primo con "Nuovo" o importa PDF, immagini, Word, PowerPoint o un export di GoodNotes.'}</p>`;
   $('#lib-title').textContent = folder || 'GrafiteNote';
@@ -335,7 +352,8 @@ $('#grid').addEventListener('click', async e => {
   ]);
 });
 
-$('#search').addEventListener('input', renderLib);
+let searchTimer;
+$('#search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(renderLib, 200); });
 $('#btn-import').onclick = () => $('#file-import').click();
 $('#file-import').onchange = e => {
   const fs = [...e.target.files];
@@ -399,6 +417,56 @@ $('#dlg-new').addEventListener('close', () => {
   createNotebook(fd.get('title').trim() || 'Quaderno', { bg: fd.get('paper'), pc: fd.get('pc') || '', holes: fd.get('holes') === 'on' }, size);
 });
 paperPicker($('#paper-options'));
+
+// ---------- continuità tra iPad, Mac e PC ----------
+
+const native = (method, args = {}) => window.Capacitor.nativePromise('Quaderno', method, args);
+const SITE = 'https://fpetrali-code.github.io/quaderno/';
+const DEVICE = /iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : /Windows/.test(navigator.userAgent) ? 'PC' : 'altro dispositivo';
+if (!localStorage.getItem('gn-dev')) localStorage.setItem('gn-dev', uid());
+
+editor.watchPlace(({ nb, page, title }) => {
+  if (isNative) native('handoff', { url: `${SITE}#/nb/${nb}/${page}`, title }).catch(() => {}); // Handoff di Apple: l'icona nel Dock del Mac
+  sync.setPlace({ nb, page, dev: localStorage.getItem('gn-dev'), name: DEVICE, at: Date.now() }).catch(() => {});
+});
+
+// "Continua da iPad: Fisica, pagina 3", se l'ultimo quaderno è stato aperto altrove nelle ultime 24 ore.
+async function refreshResume() {
+  const el = $('#resume'), p = await sync.getPlace().catch(() => null);
+  const n = p && p.dev !== localStorage.getItem('gn-dev') && Date.now() - p.at < 864e5 && await db.get('notebooks', p.nb);
+  el.hidden = !n || n.deleted;
+  if (el.hidden) return;
+  el.href = `#/nb/${n.id}/${p.page}`;
+  const at = n.pages.indexOf(p.page) + 1;
+  el.innerHTML = `<b>Continua da ${esc(p.name)}</b><span>${esc(n.title)}${at ? ', pagina ' + at : ''} · ${new Date(p.at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</span>`;
+}
+
+// L'app aperta con Handoff da un altro dispositivo.
+async function takeHandoff() {
+  const { url } = await native('takeHandoff').catch(() => ({}));
+  const m = url?.match(/#\/nb\/[\w-]+(?:\/[\w-]+)?$/);
+  if (m) location.hash = m[0];
+}
+if (isNative) { addEventListener('handoff', takeHandoff); takeHandoff(); }
+
+// ---------- ricerca nella scrittura a mano ----------
+
+// L'iPad legge le pagine scritte o cambiate mentre sei nella libreria; il testo arriva poi agli altri dispositivi.
+let indexing = false;
+async function indexInk() {
+  if (!isNative || indexing) return;
+  indexing = true;
+  try {
+    const signed = !!(await sync.user().catch(() => null));
+    const live = new Set((await activeNotebooks()).map(n => n.id));
+    const todo = (await db.all('pages')).filter(p => !p.deleted && p.txt == null && live.has(p.nb) && p.items.some(it => it.p && it.t !== 'shape')).map(p => p.id);
+    for (const id of todo) {
+      if ($('#lib').hidden || document.visibilityState !== 'visible') break;
+      const p = await db.get('pages', id);
+      if (p && !(signed && p.dirty)) await sync.saveText(p, await editor.readInk(p));
+    }
+  } catch (err) { console.warn('lettura della scrittura', err); } finally { indexing = false; }
+}
 
 // ---------- archivio esterno (Google Drive, OneDrive) ----------
 
@@ -500,7 +568,7 @@ sync.on((type, data) => {
     const label = STATUS[data.s] + (data.msg ? ': ' + data.msg : '');
     document.querySelectorAll('.dot').forEach(d => { d.dataset.s = data.s; d.title = label; d.setAttribute('aria-label', label); });
   }
-  if (type === 'pulled') $('#editor').hidden ? renderLib() : editor.remoteChanged(data);
+  if (type === 'pulled') $('#editor').hidden ? (renderLib(), refreshResume(), setTimeout(indexInk, 4000)) : editor.remoteChanged(data);
   if (type === 'warn') toast(data, 6000);
 });
 
@@ -537,7 +605,7 @@ $('#acct-form').addEventListener('submit', async e => {
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 setInterval(() => document.visibilityState === 'visible' && sync.schedule(0), 15000);
-document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && sync.schedule(0));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync.schedule(0); if ($('#editor').hidden) refreshResume(); } });
 addEventListener('online', () => sync.schedule(0));
 addEventListener('hashchange', route);
 route();

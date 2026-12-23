@@ -275,6 +275,23 @@ export function shapePoints(kind, x0, y0, x1, y1) {
   return P.map(v => Math.round(v * 10) / 10);
 }
 
+// Tratto a mano -> forma pulita, o null se non somiglia a niente. Rettangoli ed ellissi restano dritti, senza rotazione.
+export function recognizeShape(p) {
+  const pts = points({ p }), [x0, y0] = pts[0], [x1, y1] = pts[pts.length - 1];
+  const xs = pts.map(q => q[0]), ys = pts.map(q => q[1]);
+  const l = Math.min(...xs), r = Math.max(...xs), t = Math.min(...ys), b = Math.max(...ys), chord = Math.hypot(x1 - x0, y1 - y0);
+  if (Math.hypot(r - l, b - t) < 25) return null; // punti e lettere piccole restano come sono
+  const off = Math.max(...pts.map(([x, y]) => Math.abs((x - x0) * (y1 - y0) - (y - y0) * (x1 - x0)) / (chord || 1)));
+  if (chord > 0.8 * Math.hypot(r - l, b - t) && off < 0.07 * chord) return shapePoints('line', x0, y0, x1, y1);
+  const rx = (r - l) / 2, ry = (b - t) / 2;
+  if (chord > 0.35 * Math.hypot(r - l, b - t) || Math.min(rx, ry) < 6) return null;
+  // distanza media dal contorno ideale, in rapporto alla mezza larghezza
+  const mean = f => pts.reduce((a, [x, y]) => a + f(Math.abs(x - l - rx) / rx, Math.abs(y - t - ry) / ry), 0) / pts.length;
+  const ellipse = mean((u, v) => Math.abs(Math.hypot(u, v) - 1)), rect = mean((u, v) => 1 - Math.max(u, v));
+  if (Math.min(ellipse, rect) > 0.1) return null;
+  return shapePoints(rect < ellipse ? 'rect' : 'ellipse', l, t, r, b);
+}
+
 // A capo automatico; measure(testo) restituisce la larghezza nelle stesse unità di maxW.
 export function wrapText(v, maxW, measure) {
   const out = [];

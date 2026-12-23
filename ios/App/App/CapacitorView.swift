@@ -63,6 +63,8 @@ public class QuadernoPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "webAuth", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "handoff", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "takeHandoff", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "speechLocales", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "transcribe", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "aiStatus", returnType: CAPPluginReturnPromise),
@@ -92,6 +94,44 @@ public class QuadernoPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             sheet.completionWithItemsHandler = { _, _, _, _ in call.resolve() }
             vc.present(sheet, animated: true)
+        }
+    }
+
+    // Handoff: annuncia il quaderno aperto. Sul Mac si apre con l'app se è installata, altrimenti nel browser (webpageURL).
+    static let activityType = "it.golduck.grafitenote.nota"
+    private static weak var shared: QuadernoPlugin?
+    private static var received: String?
+    private var activity: NSUserActivity?
+
+    override public func load() { QuadernoPlugin.shared = self }
+
+    @objc func handoff(_ call: CAPPluginCall) {
+        let url = URL(string: call.getString("url") ?? ""), title = call.getString("title")
+        DispatchQueue.main.async { [weak self] in
+            self?.activity?.invalidate()
+            self?.activity = nil
+            if let url = url {
+                let a = NSUserActivity(activityType: QuadernoPlugin.activityType)
+                a.title = title
+                a.webpageURL = url
+                a.isEligibleForHandoff = true
+                a.becomeCurrent()
+                self?.activity = a
+            }
+            call.resolve()
+        }
+    }
+
+    // Quaderno in arrivo da un altro dispositivo: la pagina lo ritira quando è pronta, anche ad app appena aperta.
+    static func receive(_ activity: NSUserActivity) {
+        received = activity.webpageURL?.absoluteString
+        shared?.bridge?.triggerWindowJSEvent(eventName: "handoff", data: "{}")
+    }
+
+    @objc func takeHandoff(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            call.resolve(QuadernoPlugin.received.map { ["url": $0] } ?? [:])
+            QuadernoPlugin.received = nil
         }
     }
 

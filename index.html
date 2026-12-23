@@ -30,6 +30,7 @@
     <button id="btn-drive" hidden>Archivio</button>
     <button id="btn-account"><span class="dot" data-s="off"></span><span id="acct-label">Accedi</span></button>
   </header>
+  <a id="resume" hidden></a>
   <div id="grid"></div>
 </section>
 
@@ -106,6 +107,26 @@
   </form>
 </dialog>
 
+<dialog id="dlg-ai">
+  <form method="dialog" id="ai-form">
+    <h2>Chiedi all'AI</h2>
+    <fieldset class="seg" aria-label="AI preferita">
+      <label><input type="radio" name="ai" value="claude">Claude</label><label><input type="radio" name="ai" value="chatgpt">ChatGPT</label><label><input type="radio" name="ai" value="gemini">Gemini</label>
+    </fieldset>
+    <label class="field">Cosa mandare <select name="what"><option value="page">Questa pagina</option><option value="all">Tutto il quaderno</option></select></label>
+    <label class="field">Richiesta <select name="preset">
+      <option value="Riassumi questi appunti in italiano con punti elenco brevi. Tieni nomi, date e numeri.">Riassunto</option>
+      <option value="Trascrivi in testo la scrittura a mano di questi appunti, senza aggiungere altro.">Trascrizione</option>
+      <option value="Estrai da questi appunti le cose da fare, con chi e scadenza se ci sono.">Cose da fare</option>
+      <option value="Fammi dieci domande di ripasso su questi appunti, con le risposte in fondo.">Domande di ripasso</option>
+      <option value="">Scrivo io…</option>
+    </select></label>
+    <textarea name="ask" rows="3" aria-label="Testo della richiesta">Riassumi questi appunti in italiano con punti elenco brevi. Tieni nomi, date e numeri.</textarea>
+    <p id="ai-status" aria-live="polite"></p>
+    <div class="actions"><button value="close">Chiudi</button><a id="ai-open" class="btn" target="_blank" rel="noopener" hidden></a><button type="button" id="ai-go" class="primary">Prepara</button></div>
+  </form>
+</dialog>
+
 <dialog id="dlg-account">
   <form method="dialog" id="acct-form">
     <h2>Sincronizzazione</h2>
@@ -154,6 +175,7 @@
   </form>
 </dialog>
 
+<div id="note-player" hidden><audio controls></audio><button aria-label="Chiudi l'audio">Chiudi</button></div>
 <div id="rec-bar" hidden role="status"><span class="rec-dot"></span>Registrazione <span id="rec-time">0:00</span><button id="rec-stop">Stop</button></div>
 
 <input type="file" id="file-import" multiple hidden>

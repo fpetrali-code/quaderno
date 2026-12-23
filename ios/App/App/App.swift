@@ -12,6 +12,7 @@ struct CapacitorApp: App {
                 .onOpenURL { url in
                     SceneDelegateProxy.shared.handle(openURL: url)
                 }
+                .onContinueUserActivity(QuadernoPlugin.activityType) { QuadernoPlugin.receive($0) }
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                     SceneDelegateProxy.shared.handle(userActivity: activity)
                 }

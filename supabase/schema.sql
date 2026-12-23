@@ -49,6 +49,8 @@ alter table public.pages add column if not exists pf text;
 -- colore della carta e fori ad anelli (null = carta bianca, senza fori)
 alter table public.pages add column if not exists pc text;
 alter table public.pages add column if not exists holes boolean;
+-- testo letto dalla scrittura a mano, per la ricerca (null = da leggere)
+alter table public.pages add column if not exists txt text;
 
 -- Quaderni condivisi: il proprietario resta chi l'ha creato, gli invitati leggono e scrivono.
 create table if not exists public.shares (
@@ -143,3 +145,11 @@ create policy "file: quaderni accessibili" on storage.objects for all to authent
     or public.can_access_nb(coalesce((storage.foldername(name))[2], split_part(storage.filename(name), '.', 1)))))
   with check (bucket_id = 'pdf' and ((storage.foldername(name))[1] = auth.uid()::text
     or public.can_access_nb(coalesce((storage.foldername(name))[2], split_part(storage.filename(name), '.', 1)))));
+
+-- Avvisi tra i dispositivi dello stesso utente ("ho salvato"): ognuno usa solo il proprio canale privato.
+drop policy if exists "canale personale: ascolto" on realtime.messages;
+create policy "canale personale: ascolto" on realtime.messages for select to authenticated
+  using (realtime.topic() = 'user:' || (select auth.uid())::text and extension = 'broadcast');
+drop policy if exists "canale personale: invio" on realtime.messages;
+create policy "canale personale: invio" on realtime.messages for insert to authenticated
+  with check (realtime.topic() = 'user:' || (select auth.uid())::text and extension = 'broadcast');

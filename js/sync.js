@@ -47,8 +47,42 @@ export async function signUp(email, password) {
 }
 
 export async function signOut() {
+  if (channel) client().removeChannel(channel);
+  channel = null;
   await client()?.auth.signOut();
   setStatus('signedout');
+}
+
+// ---------- continuità tra dispositivi ----------
+
+// Canale privato dell'utente: chi salva avvisa gli altri suoi dispositivi, che scaricano subito invece di aspettare
+// il giro ogni 15 secondi. Il messaggio è vuoto; se il canale non va, resta il giro.
+let channel = null;
+async function listen(c, u) {
+  if (channel) return;
+  channel = c.channel('user:' + u.id, { config: { private: true } });
+  await c.realtime.setAuth();
+  channel.on('broadcast', { event: 'saved' }, () => schedule(200)).subscribe();
+}
+
+// Ultimo punto aperto, nei dati dell'account: { nb, page, dev, name, at }.
+export async function setPlace(place) {
+  if (navigator.onLine && await user()) await client().auth.updateUser({ data: { place } });
+}
+export async function getPlace() {
+  if (!navigator.onLine || !await user()) return null;
+  return (await client().auth.getUser()).data.user?.user_metadata?.place || null;
+}
+
+// Testo letto dalla scrittura a mano: va sul server solo se la pagina è ancora quella letta, senza riscrivere i tratti.
+export async function saveText(p, txt) {
+  const c = client();
+  if (c && p.updated_at && await user()) {
+    const { data, error } = await c.from('pages').update({ txt }).eq('id', p.id).eq('updated_at', p.updated_at).select('updated_at');
+    if (error) throw error;
+    if (!data.length) return;
+    await db.update('pages', p.id, cur => cur && !cur.dirty && cur.updated_at === p.updated_at && { ...cur, txt, updated_at: data[0].updated_at });
+  } else await db.update('pages', p.id, cur => cur && (cur.rev || 0) === (p.rev || 0) && { ...cur, txt });
 }
 
 // Logica pura, coperta dai test.
@@ -79,9 +113,10 @@ async function run() {
   busy = true;
   setStatus('syncing');
   try {
+    listen(c, u).catch(console.warn);
     await purgeUnshared(c, u);
     await pushFiles(c, u);
-    await pushRows(c);
+    if (await pushRows(c) && channel?.state === 'joined') channel.send({ type: 'broadcast', event: 'saved', payload: {} });
     const changed = await pull(c);
     if (fileError) setStatus('error', `quaderni aggiornati, ma alcuni file (audio, PDF, allegati) restano solo su questo dispositivo: ${fileError}`);
     else setStatus('ok');
@@ -134,6 +169,7 @@ async function uploadQueued(c, u) {
 }
 
 async function pushRows(c) {
+  let sent = false;
   for (const store of ['notebooks', 'pages']) {
     const dirty = (await db.all(store)).filter(r => r.dirty);
     for (let i = 0; i < dirty.length; i += 20) {
@@ -142,8 +178,10 @@ async function pushRows(c) {
       if (error) throw error;
       const rev = new Map(chunk.map(r => [r.id, r.rev || 0]));
       for (const row of data) await db.update(store, row.id, cur => afterPush(cur, rev.get(row.id), row));
+      sent = true;
     }
   }
+  return sent;
 }
 
 async function pull(c) {

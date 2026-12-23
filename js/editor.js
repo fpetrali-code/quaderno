@@ -3,7 +3,7 @@ import * as db from './db.js';
 import * as sync from './sync.js';
 import {
   uid, A4, HL_ALPHA, PAPER_COLOR, LABEL_COLOR, HOLE_COLOR, holeMarks, outline, svgPath, addPoint, paperMarks,
-  bbox, unionBox, inBox, hitStroke, lassoPick, transform, shapePoints, wrapText,
+  bbox, unionBox, inBox, hitStroke, lassoPick, transform, shapePoints, recognizeShape, wrapText,
 } from './ink.js';
 import { loadPdf, renderPdfPage, exportPdf, pdfPageSizes } from './pdfdoc.js';
 import { imageData, imagePages, toPdf } from './importers.js';
@@ -36,7 +36,7 @@ const measureCtx = document.createElement('canvas').getContext('2d');
 
 const live = Object.assign(document.createElement('canvas'), { className: 'live' });
 const selDiv = Object.assign(document.createElement('div'), { className: 'sel' });
-selDiv.innerHTML = '<div class="sel-menu"><button data-a="copy">Copia</button><button data-a="dup">Duplica</button><button data-a="del">Elimina</button></div><div class="sel-handle"></div>';
+selDiv.innerHTML = '<div class="sel-menu"><button data-a="copy">Copia</button><button data-a="dup">Duplica</button><button data-a="del">Elimina</button><button data-a="listen" hidden>Ascolta</button></div><div class="sel-handle"></div>';
 selDiv.querySelector('.sel-menu').addEventListener('click', e => e.target.dataset.a && selAction(e.target.dataset.a));
 
 const K = () => fit * zoom;
@@ -44,7 +44,7 @@ const pageById = id => pages.find(p => p.id === id);
 
 // ---------- apertura e struttura ----------
 
-export async function openNotebook(id) {
+export async function openNotebook(id, pageId) {
   const n = await db.get('notebooks', id);
   if (!n || n.deleted) return false;
   close();
@@ -54,7 +54,9 @@ export async function openNotebook(id) {
   $('#ed-title').textContent = nb.title;
   pages = await loadPages();
   build();
+  if (pageId) scrollToPage(pageId);
   syncToolbar();
+  place(0);
   return true;
 }
 
@@ -66,6 +68,8 @@ export function close() {
   els.forEach((r, id) => unmount(id));
   els.clear();
   pagesEl.innerHTML = '';
+  stopNote();
+  clearTimeout(placeTimer);
   docs.forEach(d => d?.destroy());
   docs.clear();
   nb = null;
@@ -253,6 +257,7 @@ function commit(p, items, before = p.items) {
 
 function apply(p, items) {
   p.items = items;
+  p.txt = null; // la scrittura è cambiata: il testo per la ricerca va riletto
   paintInk(p.id);
   savePage(p);
   undoButtons();
@@ -315,6 +320,8 @@ pagesEl.addEventListener('pointerdown', e => {
   if (t === 'pen' || t === 'fountain' || t === 'hl') {
     act = { ...base, kind: 'draw', it: { i: uid(), t, c: st.colors[t], w: st.widths[t], p: [] } };
     addPoint(act.it, x, y, pressure(e));
+    if (rec?.nbId === nb.id) act.it.a = [rec.fid, Math.round((Date.now() - rec.t0) / 1000)]; // file audio e secondo
+    holdStill(e);
   } else if (t === 'shape') {
     act = { ...base, kind: 'shape', x0: x, y0: y, it: { i: uid(), t: 'shape', c: st.colors.shape, w: st.widths.shape, p: shapePoints(st.shape, x, y, x, y) } };
   } else if (t === 'eraser') {
@@ -348,7 +355,9 @@ pagesEl.addEventListener('click', e => {
 pagesEl.addEventListener('pointermove', e => {
   if (!act) return;
   const [x, y] = pt(e, act.rect), p = pageById(act.id);
+  if (act.snapped) return;
   if (act.kind === 'draw') {
+    if (Math.hypot(e.clientX - act.still[0], e.clientY - act.still[1]) > 4) holdStill(e);
     for (const ev of e.getCoalescedEvents?.() || [e]) addPoint(act.it, ...pt(ev, act.rect), pressure(ev));
     act.pred = (e.getPredictedEvents?.() || []).flatMap(ev => [...pt(ev, act.rect), pressure(ev)]);
   }
@@ -366,7 +375,25 @@ pagesEl.addEventListener('pointermove', e => {
   drawLive();
 });
 
+// Penna tenuta ferma a fine tratto: linee, rettangoli ed ellissi fatti a mano diventano dritti.
+let holdTimer = 0;
+function holdStill(e) {
+  clearTimeout(holdTimer);
+  if (act.it.t === 'hl') { act.still = [e.clientX, e.clientY]; return; }
+  act.still = [e.clientX, e.clientY];
+  holdTimer = setTimeout(() => {
+    const p = act?.kind === 'draw' && recognizeShape(act.it.p);
+    if (!p) return;
+    act.it = { ...act.it, t: 'shape', p };
+    act.kind = 'shape';
+    act.snapped = true;
+    act.pred = null;
+    drawLive();
+  }, 600);
+}
+
 function endAct() {
+  clearTimeout(holdTimer);
   if (!act) return;
   const a = act, p = pageById(a.id);
   act = null;
@@ -441,6 +468,7 @@ function showSel(items) {
   if (!sel) return;
   const b = unionBox(items || selItems()), r = els.get(sel.pid);
   if (!b || !r) return clearSel();
+  selDiv.querySelector('[data-a=listen]').hidden = !noteAudio();
   const k = K();
   Object.assign(selDiv.style, { left: b[0] * k - 4 + 'px', top: b[1] * k - 4 + 'px', width: (b[2] - b[0]) * k + 8 + 'px', height: (b[3] - b[1]) * k + 8 + 'px' });
   if (selDiv.parentNode !== r.el) r.el.append(selDiv);
@@ -457,6 +485,7 @@ function selHit(x, y) {
 function selAction(a) {
   const p = sel && pageById(sel.pid);
   if (!p) return;
+  if (a === 'listen') playNote();
   if (a === 'del') { commit(p, p.items.filter(it => !sel.ids.has(it.i))); clearSel(); }
   if (a === 'copy') { clip = selItems(); $('#ed-paste').hidden = false; toast('Copiato: usa Incolla su qualsiasi pagina'); }
   if (a === 'dup') {
@@ -591,7 +620,7 @@ function currentIdx() {
 
 let scrollRaf = 0;
 scroller.addEventListener('scroll', () => {
-  if (!scrollRaf) scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; counter(); });
+  if (!scrollRaf) scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; counter(); if (nb) place(); });
 });
 function counter() { $('#ed-counter').textContent = pages.length ? `${currentIdx() + 1} / ${pages.length}` : ''; }
 
@@ -668,6 +697,14 @@ async function addPagesFrom(files) {
 }
 
 function scrollToPage(id) { els.get(id)?.el.scrollIntoView({ block: 'start' }); }
+
+// Dove sto scrivendo: serve agli altri dispositivi per riprendere da qui (vedi app.js).
+let placeTimer = 0, onPlace = null;
+export const watchPlace = fn => { onPlace = fn; };
+function place(ms = 4000) {
+  clearTimeout(placeTimer);
+  placeTimer = setTimeout(() => { const p = pages[currentIdx()]; if (nb && p) onPlace?.({ nb: nb.id, page: p.id, title: nb.title }); }, ms);
+}
 
 function renderPanel() {
   panelIo?.disconnect();
@@ -928,12 +965,12 @@ async function startRec() {
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast('Microfono non disponibile: controlla il permesso nelle impostazioni'); }
   // audio/mp4 prima: è l'unico che Safari registra e lo riproducono tutti
   const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(m => MediaRecorder.isTypeSupported(m)) || '';
-  const mr = new MediaRecorder(stream, { audioBitsPerSecond: 64000, ...(mime ? { mimeType: mime } : {}) }), chunks = [], nbId = nb.id, t0 = Date.now();
+  const mr = new MediaRecorder(stream, { audioBitsPerSecond: 64000, ...(mime ? { mimeType: mime } : {}) }), chunks = [], nbId = nb.id, fid = uid(), t0 = Date.now();
   mr.ondataavailable = e => e.data.size && chunks.push(e.data);
-  mr.onstop = () => saveRec(nbId, new Blob(chunks, { type: (mr.mimeType || mime || 'audio/mp4').split(';')[0] }), Date.now() - t0);
+  mr.onstop = () => saveRec(nbId, fid, new Blob(chunks, { type: (mr.mimeType || mime || 'audio/mp4').split(';')[0] }), Date.now() - t0);
   mr.start(1000);
   const tick = () => { $('#rec-time').textContent = fmtDur((Date.now() - t0) / 1000); };
-  rec = { mr, stream, timer: setInterval(tick, 500) };
+  rec = { mr, stream, nbId, fid, t0, timer: setInterval(tick, 500) };
   tick();
   recUi();
 }
@@ -953,9 +990,9 @@ function recUi() {
   if ($('#dlg-files').open) renderFiles();
 }
 
-async function saveRec(nbId, blob, ms) {
+async function saveRec(nbId, fid, blob, ms) {
   if (!blob.size) return toast('Registrazione vuota: niente da salvare');
-  const fid = uid(), ext = blob.type.includes('webm') ? 'webm' : 'm4a';
+  const ext = blob.type.includes('webm') ? 'webm' : 'm4a';
   const name = `Registrazione ${new Date().toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }).replace(/\//g, '-')}.${ext}`;
   const f = { id: fid, kind: 'audio', name, mime: blob.type, size: blob.size, dur: Math.round(ms / 1000), created: new Date().toISOString() };
   await db.put('files', blob, fid);
@@ -965,6 +1002,30 @@ async function saveRec(nbId, blob, ms) {
   toast('Registrazione salvata negli allegati del quaderno');
   if (isNative) transcribe(nbId, f, blob);
 }
+
+// Tratti scritti durante una registrazione: selezionali e "Ascolta" fa partire l'audio da quel momento.
+const player = $('#note-player');
+function noteAudio() {
+  const it = selItems().filter(x => x.a && nb.files?.some(f => f.id === x.a[0])).sort((a, b) => a.a[1] - b.a[1])[0];
+  return it && { f: nb.files.find(f => f.id === it.a[0]), at: Math.max(0, it.a[1] - 3) }; // poco prima: si scrive dopo aver sentito
+}
+async function playNote() {
+  const { f, at } = noteAudio() || {}, blob = f && await blobOf(nb, f.id);
+  if (!blob) return toast('Registrazione non disponibile: serve la connessione per scaricarla');
+  stopNote();
+  const au = player.querySelector('audio');
+  au.src = URL.createObjectURL(blob);
+  au.onloadedmetadata = () => { au.currentTime = at; au.play().catch(() => {}); };
+  player.hidden = false;
+}
+function stopNote() {
+  const au = player.querySelector('audio');
+  au.pause();
+  if (au.src) URL.revokeObjectURL(au.src);
+  au.removeAttribute('src');
+  player.hidden = true;
+}
+player.querySelector('button').onclick = stopNote;
 
 // ---------- trascrizione (riconoscimento vocale di iPadOS, solo nell'app) ----------
 
@@ -1097,19 +1158,73 @@ async function addTextPages(text) {
   toast(added.length > 1 ? `Aggiunte ${added.length} pagine` : 'Aggiunta una pagina');
 }
 
-// Solo nell'app iPad: nel browser questi motori non ci sono (lì si usa il connettore per Claude Desktop).
-$('#ed-claude').hidden = !isNative;
+// Testo dei soli tratti di una pagina, per la ricerca. Solo nell'app iPad.
+export async function readInk(p) {
+  const c = document.createElement('canvas'), q = Math.min(2, 1800 / Math.max(p.w, p.h)), ctx = c.getContext('2d');
+  sizeCanvas(c, p, q);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.setTransform(q, 0, 0, q, 0, 0);
+  drawItems(ctx, p.items.filter(it => it.p), () => {});
+  const r = await native('readText', { images: [c.toDataURL('image/jpeg', 0.85).split(',')[1]] });
+  c.width = c.height = 0;
+  return r.pages[0].trim();
+}
+
+// ---------- chiedi all'AI che preferisci ----------
+// Senza chiavi: GrafiteNote prepara il PDF e la richiesta, la conversazione avviene nell'app o nel sito scelto, col tuo account.
+
+const AIS = { claude: ['Claude', 'https://claude.ai/new'], chatgpt: ['ChatGPT', 'https://chatgpt.com/'], gemini: ['Gemini', 'https://gemini.google.com/app'] };
+const aiForm = $('#ai-form');
+function aiPick() {
+  const [name, url] = AIS[aiForm.elements.ai.value];
+  $('#ai-open').textContent = 'Apri ' + name;
+  $('#ai-open').href = url;
+}
+function openAi() {
+  aiForm.elements.ai.value = AIS[localStorage.getItem('gn-ai')] ? localStorage.getItem('gn-ai') : 'claude';
+  $('#ai-status').textContent = '';
+  $('#ai-open').hidden = true;
+  aiPick();
+  $('#dlg-ai').showModal();
+}
+aiForm.addEventListener('change', e => {
+  if (e.target.name === 'ai') { localStorage.setItem('gn-ai', e.target.value); aiPick(); }
+  if (e.target.name === 'preset') aiForm.elements.ask.value = e.target.value;
+});
+$('#ai-go').onclick = async () => {
+  const n = nb, page = pages[currentIdx()], all = aiForm.elements.what.value === 'all';
+  const copied = navigator.clipboard.writeText(aiForm.elements.ask.value).then(() => true, () => false); // subito, finché vale il tocco
+  $('#ai-status').textContent = 'Preparo il PDF…';
+  try {
+    const out = await pdfOf(n, all ? pages : [page]);
+    deliverFile(out, safeName(n.title) + (all ? '' : ` - pagina ${pages.indexOf(page) + 1}`) + '.pdf');
+    const name = AIS[aiForm.elements.ai.value][0];
+    $('#ai-status').textContent = (await copied ? 'Richiesta copiata. ' : 'Copia tu la richiesta qui sopra. ')
+      + (isNative ? `Scegli ${name} nel foglio di condivisione e incolla la richiesta. Se ${name} non c'è, salva il PDF in File e apri ${name} da qui.` : `Apri ${name}, trascina nella chat il PDF appena scaricato e incolla la richiesta.`);
+    $('#ai-open').hidden = false;
+  } catch (err) { $('#ai-status').textContent = 'Non è stato possibile: ' + (err.message || err); }
+};
+async function pasteAnswer() {
+  const text = await navigator.clipboard.readText().catch(() => null);
+  if (text === null) return toast('Non posso leggere gli appunti: consenti "Incolla" e riprova');
+  if (!text.trim()) return toast('Prima copia la risposta dell\'AI, poi torna qui');
+  addTextPages(text);
+}
+
 let aiStatus;
 $('#ed-claude').onclick = async e => {
   const btn = e.currentTarget;
-  aiStatus ||= await native('aiStatus').catch(() => ({}));
+  if (isNative) aiStatus ||= await native('aiStatus').catch(() => ({}));
   menu(btn, [
-    ['Trascrivi la scrittura a mano', () => assist('trascrizione')],
-    ...(aiStatus.llm ? [
+    ...(isNative ? [['Trascrivi la scrittura a mano', () => assist('trascrizione')]] : []),
+    ...(aiStatus?.llm ? [
       ['Riassumi questa pagina', () => assist('riassunto')],
       ['Riassumi tutto il quaderno', () => assist('riassunto', 'all')],
       ['Fai una domanda su questa pagina…', () => assist('domanda')],
     ] : []),
+    ['Chiedi a Claude, ChatGPT o Gemini…', openAi],
+    ['Incolla la risposta come pagina', pasteAnswer],
   ]);
 };
 $('#claude-copy').onclick = () => navigator.clipboard.writeText(assistText).then(() => toast('Copiato'), () => toast('Copia non riuscita'));

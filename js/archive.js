@@ -30,7 +30,7 @@ export async function zip(files) {
   return new Blob([...parts, ...central, e], { type: 'application/zip' });
 }
 
-const strip = ({ dirty, rev, updated_at, owner, pdfPending, ...r }) => r;
+const strip = ({ dirty, rev, updated_at, owner, pdfPending, txt, ...r }) => r; // txt si ricava dai tratti
 
 // Testo che descrive il quaderno: serve all'archivio e per capire se è cambiato.
 export const describe = (n, pages) => JSON.stringify({ v: 1, notebook: strip(n), pages: pages.map(strip) });

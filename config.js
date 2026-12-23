@@ -8,5 +8,5 @@ export const CONFIG = {
   // Finché sono vuoti il pulsante "Archivio" non compare.
   googleClientId: '', // tipo "Applicazione web", per il sito
   googleIosClientId: '', // tipo "iOS", per l'app iPad
-  microsoftClientId: '',
+  microsoftClientId: '51d74ce6-437c-431e-878b-ddd8d9c46bee',
 };

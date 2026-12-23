@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  outline, svgPath, addPoint, bbox, hitStroke, inPoly, lassoPick, transform, shapePoints, wrapText, paperMarks, holeMarks, PAPERS, A4,
+  outline, svgPath, addPoint, bbox, hitStroke, inPoly, lassoPick, transform, shapePoints, recognizeShape, wrapText, paperMarks, holeMarks, PAPERS, A4,
 } from '../js/ink.js';
 import { afterPush, takeRemote } from '../js/sync.js';
 import { exportPdf } from '../js/pdfdoc.js';
@@ -294,4 +294,20 @@ test('copia .grafitenote: andata e ritorno con file, identificativi nuovi e cont
   assert.equal(await out.blobs.get(out.pages[1].pf).text(), 'secondo');
   await assert.rejects(packNotebook(n, pages, async () => null), /non è su questo dispositivo/); // mai una copia incompleta
   await assert.rejects(unpackNotebook(await zip([['a.txt', new Blob(['x'])]]), () => 'z'), /non è una copia/);
+});
+
+test('forme a mano: linea, rettangolo ed ellisse si raddrizzano, la scrittura no', () => {
+  const wobble = p => p.map((v, k) => (k % 3 === 2 ? v : v + Math.sin(k * 1.7) * 1.5));
+  const box = p => { const b = bbox({ t: 'shape', w: 0, p }); return [b[2] - b[0], b[3] - b[1]].map(Math.round); };
+  const line = recognizeShape(wobble(shapePoints('line', 0, 0, 100, 40)));
+  assert.ok(line.length < 100 && Math.abs(line[line.length - 3] - 100) < 3);
+  const rect = recognizeShape(wobble(shapePoints('rect', 10, 10, 110, 70)));
+  const onEdge = (p, k) => p[k] === Math.min(...p.filter((_, i) => i % 3 === 0)) || p[k] === Math.max(...p.filter((_, i) => i % 3 === 0));
+  assert.ok(rect.filter((_, k) => k % 3 === 0 && onEdge(rect, k)).length > 10, 'lati verticali dritti');
+  const ell = recognizeShape(wobble(shapePoints('ellipse', 10, 10, 110, 70)));
+  assert.equal(ell.length, 65 * 3);
+  assert.ok(Math.abs(box(ell)[0] - 100) < 5);
+  assert.equal(recognizeShape(shapePoints('ellipse', 0, 0, 8, 8)), null); // una "o"
+  assert.equal(recognizeShape(Array.from({ length: 60 }, (_, i) => [i * 2, 20 * Math.sin(i / 3), 0.5]).flat()), null); // onda
+  assert.equal(recognizeShape(shapePoints('line', 0, 0, 0, 80).concat(shapePoints('line', 0, 80, 60, 80))), null); // una "L"
 });
