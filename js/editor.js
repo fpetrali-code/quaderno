@@ -304,15 +304,11 @@ function pt(e, rect) { const k = K(); return [(e.clientX - rect.left) / k, (e.cl
 pagesEl.addEventListener('pointerdown', e => {
   const el = e.target.closest('.page');
   if (!el || act || e.button > 0 || e.target.closest('.sel-menu, textarea')) return;
+  if (st.tool === 'text') return; // ci pensa il click, qui sotto
   if (e.pointerType === 'touch' && !st.finger) return; // col dito si scorre
   const id = el.dataset.id, p = pageById(id), rect = el.getBoundingClientRect(), [x, y] = pt(e, rect);
   if (editing) commitText();
   const t = st.tool;
-  if (t === 'text') { // niente preventDefault: serve un tocco "vero" perché iPad apra la tastiera
-    const hit = p.items.findLast(it => it.t === 'text' && inBox(bbox(it), x, y));
-    editText(id, hit || { i: uid(), t: 'text', x, y, w: Math.max(80, Math.min(320, p.w - x - 12)), h: st.textSize * 1.25, s: st.textSize, c: st.colors.text, v: '' }, !hit);
-    return;
-  }
   e.preventDefault();
   try { el.setPointerCapture(e.pointerId); } catch {} // eventi sintetici: niente cattura, il gesto va lo stesso
   const base = { id, el, rect, pen: e.pointerType === 'pen' };
@@ -335,6 +331,18 @@ pagesEl.addEventListener('pointerdown', e => {
   el.append(live);
   sizeCanvas(live, p, r.q);
   drawLive();
+});
+
+// Il testo si apre al click e non al pointerdown: subito dopo il pointerdown il browser sposta il fuoco
+// sulla pagina, e la casella appena creata si chiuderebbe vuota. Il click arriva solo per un tocco fermo,
+// quindi vale anche col dito senza intralciare lo scorrimento, e su iPad basta ad aprire la tastiera.
+pagesEl.addEventListener('click', e => {
+  const el = e.target.closest('.page');
+  if (st.tool !== 'text' || !el || e.target.closest('.sel-menu, textarea')) return;
+  if (editing) commitText();
+  const id = el.dataset.id, p = pageById(id), [x, y] = pt(e, el.getBoundingClientRect());
+  const hit = p.items.findLast(it => it.t === 'text' && inBox(bbox(it), x, y));
+  editText(id, hit || { i: uid(), t: 'text', x, y, w: Math.max(80, Math.min(320, p.w - x - 12)), h: st.textSize * 1.25, s: st.textSize, c: st.colors.text, v: '' }, !hit);
 });
 
 pagesEl.addEventListener('pointermove', e => {
@@ -527,12 +535,14 @@ function setZoom(z, cx = scroller.clientWidth / 2, cy = scroller.clientHeight / 
 }
 
 let pinch = null, tap3 = 0;
+// Con lo strumento Testo la matita deve poter generare un click, che preventDefault sul tocco annullerebbe.
+const drawingTouch = e => act?.pen || (st.tool !== 'text' && [...e.touches].some(t => t.touchType === 'stylus'));
 const dist = ts => Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY);
 const midOf = ts => [(ts[0].clientX + ts[1].clientX) / 2, (ts[0].clientY + ts[1].clientY) / 2];
 
 scroller.addEventListener('touchstart', e => {
   // la matita (e il palmo mentre si scrive) non devono far scorrere la pagina
-  if ([...e.touches].some(t => t.touchType === 'stylus') || act?.pen) { e.preventDefault(); return; }
+  if (drawingTouch(e)) { e.preventDefault(); return; }
   if (st.finger && e.touches.length === 1 && st.tool !== 'text') e.preventDefault();
   if (e.touches.length === 2) {
     e.preventDefault();
@@ -543,7 +553,7 @@ scroller.addEventListener('touchstart', e => {
 }, { passive: false });
 
 scroller.addEventListener('touchmove', e => {
-  if ([...e.touches].some(t => t.touchType === 'stylus') || act?.pen) { e.preventDefault(); return; }
+  if (drawingTouch(e)) { e.preventDefault(); return; }
   if (!pinch || e.touches.length !== 2) return;
   e.preventDefault();
   const d = dist(e.touches), m = midOf(e.touches), rect = scroller.getBoundingClientRect();
