@@ -21,19 +21,20 @@
 
 <section id="lib">
   <header class="bar">
-    <h1>GrafiteNote</h1>
+    <a id="btn-back" href="#" hidden><svg viewBox="0 0 20 20"><path d="M12.5 4l-6 6 6 6"/></svg>Quaderni</a>
+    <h1 id="lib-title">GrafiteNote</h1>
     <input id="search" type="search" placeholder="Cerca quaderni" aria-label="Cerca quaderni">
     <button id="btn-new" class="primary">Nuovo</button>
+    <button id="btn-new-folder">Nuova cartella</button>
     <button id="btn-import" title="PDF, immagini, Word, PowerPoint, quaderni o backup di GoodNotes">Importa</button>
     <button id="btn-account"><span class="dot" data-s="off"></span><span id="acct-label">Accedi</span></button>
   </header>
-  <nav id="crumbs" aria-label="Percorso"></nav>
   <div id="grid"></div>
 </section>
 
 <section id="editor" hidden>
   <header class="toolbar">
-    <a href="#" class="ic" aria-label="Torna ai quaderni"><svg viewBox="0 0 20 20"><path d="M12.5 4l-6 6 6 6"/></svg></a>
+    <a href="#" id="ed-back" class="ic" aria-label="Torna ai quaderni"><svg viewBox="0 0 20 20"><path d="M12.5 4l-6 6 6 6"/></svg></a>
     <span id="ed-title" class="title"></span>
     <div class="group" role="toolbar" aria-label="Strumenti">
       <button class="ic" data-tool="pen" aria-label="Penna" title="Penna"><svg viewBox="0 0 20 20"><path d="M3 17l3.2-.8 9.3-9.3a1.6 1.6 0 00-2.4-2.4L3.8 13.8z"/></svg></button>

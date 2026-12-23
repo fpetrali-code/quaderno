@@ -8,6 +8,7 @@ import {
 import { afterPush, takeRemote } from '../js/sync.js';
 import { exportPdf } from '../js/pdfdoc.js';
 import { readGoodnotes, toItem } from '../js/goodnotes.js';
+import { folderNames, checkFolderName, SHARED, MAX_NAME } from '../js/folders.js';
 
 const stroke = (pts, extra = {}) => ({ i: 'a', t: 'pen', c: '#1f2937', w: 2, p: pts.flatMap(([x, y]) => [x, y, 0.5]), ...extra });
 
@@ -232,4 +233,17 @@ test('goodnotes: ordine delle pagine, pagine e tratti eliminati, tratto, forma, 
   assert.ok(Math.abs(Math.max(...ys) - Math.min(...ys) - 2) < 0.1, 'spessore disegnato: 4 unità a metà scala = 2 punti');
   assert.deepEqual(toItem(pages[1].els[1], 1, 1, 'i').p.slice(0, 2), [40, 45]); // rettangolo 20 x 10 centrato in (50, 50)
   await assert.rejects(readGoodnotes(new Map()), /non è un quaderno/);
+});
+
+test('cartelle: elenco senza doppioni, comprese le vuote, con i condivisi in fondo', () => {
+  assert.deepEqual(folderNames(['Lavoro', '', SHARED, 'Lavoro'], ['Vuota', 'Lavoro', 'Casa']), ['Casa', 'Lavoro', 'Vuota', SHARED]);
+});
+
+test('cartelle: il nome è ripulito e non può essere vuoto, troppo lungo, riservato o doppio', () => {
+  assert.equal(checkFolderName('  Casa ', ['Lavoro']), 'Casa');
+  assert.equal(checkFolderName('lavoro', ['Lavoro'], 'Lavoro'), 'lavoro'); // rinomina: cambiano solo le maiuscole
+  assert.throws(() => checkFolderName('  ', []), /Scrivi un nome/);
+  assert.throws(() => checkFolderName('x'.repeat(MAX_NAME + 1), []), /al massimo/);
+  assert.throws(() => checkFolderName(SHARED.toUpperCase(), []), /riservato/);
+  assert.throws(() => checkFolderName('LAVORO', ['Lavoro']), /Esiste già/);
 });

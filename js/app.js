@@ -7,11 +7,12 @@ import { pdfPageSizes } from './pdfdoc.js';
 import { unzip, imagePages, toPdf, picture, bake } from './importers.js';
 import { readGoodnotes, toItem } from './goodnotes.js';
 import { $, esc, menu, toast, paperPicker } from './ui.js';
+import { SHARED, folderNames, checkFolderName } from './folders.js';
 
 let folder = '', me = null; // me = id dell'utente collegato
-const SHARED = 'Condivisi con me';
 const theirs = n => !!(n.owner && me && n.owner !== me);
 const folderOf = n => (theirs(n) ? SHARED : n.folder || '');
+const folderHref = f => (f ? '#/f/' + encodeURIComponent(f) : '#');
 const COVERS = ['#0040dd', '#248a3d', '#3634a3', '#c93400', '#d30f45', '#8944ab', '#008299', '#6c6c70'];
 const cover = id => COVERS[Math.abs([...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0)) % COVERS.length];
 
@@ -19,7 +20,13 @@ async function route() {
   const m = location.hash.match(/^#\/nb\/([\w-]+)/);
   if (m) {
     show('editor'); // prima di aprire: l'editor misura la larghezza disponibile
-    if (await editor.openNotebook(m[1])) return;
+    if (await editor.openNotebook(m[1])) {
+      // Indietro riporta alla cartella del quaderno, non all'inizio della libreria.
+      me = (await sync.user().catch(() => null))?.id || null;
+      const n = await db.get('notebooks', m[1]);
+      $('#ed-back').href = folderHref(n ? folderOf(n) : '');
+      return;
+    }
     location.hash = '';
     return;
   }
@@ -34,6 +41,71 @@ function show(v) {
   $('#editor').hidden = v !== 'editor';
 }
 
+// ---------- cartelle ----------
+
+const savedFolders = async () => (await db.get('meta', 'folders')) || [];
+const activeNotebooks = async () => (await db.all('notebooks')).filter(n => !n.deleted);
+const allFolders = async () => folderNames((await activeNotebooks()).map(folderOf), await savedFolders());
+
+// Chiede un nome finché non è valido; null se si annulla.
+async function askFolderName(message, current = '') {
+  const existing = await allFolders();
+  let hint = '', value = current;
+  for (;;) {
+    value = prompt(hint + message, value);
+    if (value === null) return null;
+    try { return checkFolderName(value, existing, current); } catch (err) { hint = err.message + '.\n\n'; }
+  }
+}
+
+async function createFolder() {
+  const name = await askFolderName('Nome della nuova cartella');
+  if (name) await db.put('meta', [...await savedFolders(), name], 'folders');
+  return name;
+}
+
+// Passa i quaderni da una cartella a un'altra (rinomina o unione); se `to` è vuoto tornano nella libreria.
+async function replaceFolder(from, to) {
+  for (const n of (await activeNotebooks()).filter(x => !theirs(x) && x.folder === from)) {
+    await db.update('notebooks', n.id, cur => cur && { ...cur, folder: to, dirty: true, rev: (cur.rev || 0) + 1 });
+  }
+  const others = (await savedFolders()).filter(f => f !== from);
+  await db.put('meta', to ? [...new Set([...others, to])] : others, 'folders');
+  sync.schedule();
+  await renderLib();
+}
+
+async function mergeMenu(anchor, from) {
+  const targets = (await allFolders()).filter(f => f !== SHARED && f !== from);
+  if (!targets.length) return toast('Non ci sono altre cartelle a cui unirla');
+  menu(anchor, targets.map(to => [esc(to), async () => {
+    if (!confirm(`Spostare tutti i quaderni di "${from}" in "${to}"? La cartella "${from}" sparisce.`)) return;
+    await replaceFolder(from, to);
+    toast(`"${from}" unita a "${to}"`);
+  }]));
+}
+
+function folderMenu(anchor, name) {
+  menu(anchor, [
+    ['Unisci a…', () => mergeMenu(anchor, name)],
+    ['Rinomina', async () => { const to = await askFolderName('Nuovo nome della cartella', name); if (to && to !== name) replaceFolder(name, to); }],
+    ['Elimina cartella', () => { if (confirm(`Eliminare la cartella "${name}"? I quaderni che contiene non si cancellano: tornano nella libreria.`)) replaceFolder(name, ''); }],
+  ]);
+}
+
+async function moveMenu(anchor, n) {
+  const targets = (await allFolders()).filter(f => f !== SHARED && f !== n.folder);
+  const moveTo = async f => {
+    await saveNb({ ...n, folder: f });
+    toast(f ? `Spostato in "${f}"` : 'Spostato nella libreria');
+  };
+  menu(anchor, [
+    ...(n.folder ? [['Togli dalla cartella', () => moveTo('')]] : []),
+    ...targets.map(f => [esc(f), () => moveTo(f)]),
+    ['Nuova cartella…', async () => { const f = await createFolder(); if (f) moveTo(f); }],
+  ]);
+}
+
 async function renderLib() {
   me = (await sync.user().catch(() => null))?.id || null;
   const q = $('#search').value.trim().toLowerCase();
@@ -43,10 +115,12 @@ async function renderLib() {
   else {
     list = all.filter(n => folderOf(n) === folder);
     if (!folder) {
-      const folders = [...new Set(all.map(folderOf).filter(Boolean))].sort((a, b) => (a === SHARED) - (b === SHARED) || a.localeCompare(b));
+      const folders = folderNames(all.map(folderOf), await savedFolders());
       html += folders.map(f => {
         const count = all.filter(n => folderOf(n) === f).length;
-        return `<a class="card" href="#/f/${encodeURIComponent(f)}"><div class="cover folder-cover"></div><div class="meta"><b>${esc(f)}</b><small>${count} ${count === 1 ? 'quaderno' : 'quaderni'}</small></div></a>`;
+        return `<div class="card"><a class="cover folder-cover" href="${folderHref(f)}" aria-label="Apri la cartella ${esc(f)}"></a>
+          <div class="meta"><b>${esc(f)}</b><small>${count} ${count === 1 ? 'quaderno' : 'quaderni'}</small></div>
+          ${f === SHARED ? '' : `<button class="more" data-folder="${esc(f)}" aria-label="Opzioni per la cartella ${esc(f)}">⋯</button>`}</div>`;
       }).join('');
     }
   }
@@ -54,8 +128,10 @@ async function renderLib() {
     <a class="cover" href="#/nb/${n.id}" style="--c:${cover(n.id)}"><span>${esc(n.title)}</span></a>
     <div class="meta"><b>${esc(n.title)}</b><small>${n.pages.length} ${n.pages.length === 1 ? 'pagina' : 'pagine'}${n.pdf ? ' · PDF' : ''}${q && folderOf(n) ? ' · ' + esc(folderOf(n)) : ''}</small></div>
     <button class="more" data-id="${n.id}" aria-label="Opzioni per ${esc(n.title)}">⋯</button></div>`).join('');
-  $('#grid').innerHTML = html || `<p class="empty">${q ? 'Nessun quaderno trovato.' : 'Nessun quaderno. Crea il primo con "Nuovo" o importa PDF, immagini, Word, PowerPoint o un export di GoodNotes.'}</p>`;
-  $('#crumbs').innerHTML = folder && !q ? `<a href="#">Quaderni</a> › ${esc(folder)}` : '';
+  $('#grid').innerHTML = html || `<p class="empty">${q ? 'Nessun quaderno trovato.' : folder ? 'Cartella vuota. Tocca "Nuovo" per creare qui un quaderno, oppure spostane uno dal suo menu ⋯.' : 'Nessun quaderno. Crea il primo con "Nuovo" o importa PDF, immagini, Word, PowerPoint o un export di GoodNotes.'}</p>`;
+  $('#lib-title').textContent = folder || 'GrafiteNote';
+  $('#btn-back').hidden = !folder;
+  $('#btn-new-folder').hidden = !!folder; // le cartelle hanno un solo livello
 }
 
 async function saveNb(n) {
@@ -216,6 +292,7 @@ async function importFiles(files) {
 $('#grid').addEventListener('click', async e => {
   const b = e.target.closest('.more');
   if (!b) return;
+  if (b.dataset.folder) return folderMenu(b, b.dataset.folder);
   const n = await db.get('notebooks', b.dataset.id);
   if (theirs(n)) {
     return menu(b, [
@@ -229,7 +306,7 @@ $('#grid').addEventListener('click', async e => {
   }
   menu(b, [
     ['Rinomina', () => { const t = prompt('Nuovo nome', n.title); if (t?.trim()) saveNb({ ...n, title: t.trim() }); }],
-    ['Sposta in cartella', () => { const f = prompt('Nome della cartella (lascia vuoto per toglierlo dalla cartella)', n.folder || ''); if (f !== null) saveNb({ ...n, folder: f.trim() }); }],
+    ['Sposta in cartella…', () => moveMenu(b, n)],
     ['Condividi…', () => openShare(n)],
     ['Esporta PDF', () => editor.exportNotebook(n).catch(err => toast('Export non riuscito: ' + err.message))],
     ['Elimina', async () => {
@@ -289,6 +366,8 @@ $('#sharenb-form').addEventListener('submit', async e => {
     refreshShares(`Condiviso con ${email}: lo trova in "${SHARED}".`);
   } catch (err) { refreshShares(err.message); }
 });
+
+$('#btn-new-folder').onclick = async () => { if (await createFolder()) renderLib(); };
 
 $('#btn-new').onclick = () => {
   const dlg = $('#dlg-new');
