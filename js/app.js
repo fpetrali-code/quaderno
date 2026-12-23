@@ -6,14 +6,16 @@ import { uid, A4 } from './ink.js';
 import { pdfPageSizes } from './pdfdoc.js';
 import { unzip, imagePages, toPdf, picture, bake } from './importers.js';
 import { readGoodnotes, toItem } from './goodnotes.js';
-import { $, esc, menu, toast, paperPicker } from './ui.js';
+import { $, esc, menu, toast, paperPicker, deliverFile, safeName } from './ui.js';
+import { describe, packNotebook, unpackNotebook } from './archive.js';
+import * as drive from './drive.js';
 import { SHARED, folderNames, checkFolderName } from './folders.js';
 
 let folder = '', me = null; // me = id dell'utente collegato
 const theirs = n => !!(n.owner && me && n.owner !== me);
 const folderOf = n => (theirs(n) ? SHARED : n.folder || '');
 const folderHref = f => (f ? '#/f/' + encodeURIComponent(f) : '#');
-const COVERS = ['#0040dd', '#248a3d', '#3634a3', '#c93400', '#d30f45', '#8944ab', '#008299', '#6c6c70'];
+const COVERS = ['#232326', '#1f4d3f', '#6d1f2c', '#1d3557', '#7d6043', '#a34a2c', '#4b5563', '#4a2f52'];
 const cover = id => COVERS[Math.abs([...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0)) % COVERS.length];
 
 async function route() {
@@ -25,6 +27,7 @@ async function route() {
       me = (await sync.user().catch(() => null))?.id || null;
       const n = await db.get('notebooks', m[1]);
       $('#ed-back').href = folderHref(n ? folderOf(n) : '');
+      drive.touch(m[1]);
       return;
     }
     location.hash = '';
@@ -34,6 +37,7 @@ async function route() {
   editor.close();
   show('lib');
   renderLib();
+  setTimeout(saveToDrive, 3000); // dopo che l'editor ha scritto le ultime modifiche
 }
 
 function show(v) {
@@ -117,8 +121,8 @@ async function renderLib() {
     if (!folder) {
       const folders = folderNames(all.map(folderOf), await savedFolders());
       html += folders.map(f => {
-        const count = all.filter(n => folderOf(n) === f).length;
-        return `<div class="card"><a class="cover folder-cover" href="${folderHref(f)}" aria-label="Apri la cartella ${esc(f)}"></a>
+        const inside = all.filter(n => folderOf(n) === f), count = inside.length;
+        return `<div class="card"><a class="folder" href="${folderHref(f)}" aria-label="Apri la cartella ${esc(f)}">${inside.slice(0, 4).map(n => `<i style="--c:${cover(n.id)}"></i>`).join('')}</a>
           <div class="meta"><b>${esc(f)}</b><small>${count} ${count === 1 ? 'quaderno' : 'quaderni'}</small></div>
           ${f === SHARED ? '' : `<button class="more" data-folder="${esc(f)}" aria-label="Opzioni per la cartella ${esc(f)}">⋯</button>`}</div>`;
       }).join('');
@@ -269,13 +273,25 @@ async function importZip(file, ids, errors, count) {
   }
 }
 
+// Copia .grafitenote: diventa un quaderno nuovo, quello che c'è già non si tocca.
+async function importCopy(blob) {
+  const { notebook, pages, blobs } = await unpackNotebook(blob, uid);
+  for (const [fid, b] of blobs) await db.put('files', b, fid);
+  await db.putMany('pages', pages);
+  await db.put('notebooks', notebook);
+  for (const f of notebook.files) await sync.queueUpload(notebook.id, f.id, f.name);
+  sync.schedule(0);
+  return notebook.id;
+}
+
 async function importFiles(files) {
   const ids = [], errors = [], count = { audio: 0 }, imgs = files.filter(f => f.type.startsWith('image/'));
   toast('Importo…', 120000);
   for (const f of files) {
     if (f.type.startsWith('image/')) continue;
     try {
-      if (/\.(zip|goodnotes)$/i.test(f.name) || f.type.includes('zip')) await importZip(f, ids, errors, count);
+      if (/\.grafitenote$/i.test(f.name)) ids.push(await importCopy(f));
+      else if (/\.(zip|goodnotes)$/i.test(f.name) || f.type.includes('zip')) await importZip(f, ids, errors, count);
       else ids.push(await importPdf(await toPdf(f), titleOf(f.name)));
     } catch (err) { errors.push(`${f.name}: ${err.message}`); }
   }
@@ -307,6 +323,7 @@ $('#grid').addEventListener('click', async e => {
   menu(b, [
     ['Rinomina', () => { const t = prompt('Nuovo nome', n.title); if (t?.trim()) saveNb({ ...n, title: t.trim() }); }],
     ['Sposta in cartella…', () => moveMenu(b, n)],
+    ['Esporta copia modificabile', () => exportCopy(n).catch(err => toast('Copia non riuscita: ' + err.message, 6000))],
     ['Condividi…', () => openShare(n)],
     ['Esporta PDF', () => editor.exportNotebook(n).catch(err => toast('Export non riuscito: ' + err.message))],
     ['Elimina', async () => {
@@ -382,6 +399,95 @@ $('#dlg-new').addEventListener('close', () => {
   createNotebook(fd.get('title').trim() || 'Quaderno', { bg: fd.get('paper'), pc: fd.get('pc') || '', holes: fd.get('holes') === 'on' }, size);
 });
 paperPicker($('#paper-options'));
+
+// ---------- archivio esterno (Google Drive, OneDrive) ----------
+
+const packed = (n, pages) => packNotebook(n, pages, key => editor.blobOf(n, key));
+
+async function exportCopy(n) {
+  toast('Preparo la copia…', 10000);
+  const file = await packed(n, await editor.pagesInOrder(n));
+  toast('Copia pronta', 1500);
+  deliverFile(file, safeName(n.title) + '.grafitenote');
+}
+
+async function forDrive(id) {
+  const n = await db.get('notebooks', id);
+  if (!n || n.deleted || theirs(n)) return null; // i quaderni condivisi li archivia chi li possiede
+  const pages = await editor.pagesInOrder(n);
+  return { n, text: describe(n, pages), files: async () => [['grafitenote', await packed(n, pages)], ['pdf', await editor.pdfOf(n, pages)]] };
+}
+
+let driveWarned = false;
+async function saveToDrive() {
+  const s = await drive.status();
+  if (!s?.pending || !navigator.onLine) return;
+  try {
+    const { errors } = await drive.save(null, forDrive);
+    if (errors.length) toast(`${s.label}: ${errors[0]}`, 6000);
+  } catch (err) {
+    if (!driveWarned) toast(`${s.label}: ${err.message}. Apri "Archivio" per ricollegarlo.`, 6000);
+    driveWarned = true;
+  }
+}
+
+let driveFiles = [];
+async function refreshDrive(msg = '') {
+  const s = await drive.status(), on = s && !s.expired;
+  $('#drive-status').textContent = msg || (!s
+    ? 'Collega il tuo account: GrafiteNote crea una sua cartella e ci salva ogni quaderno in PDF e in copia modificabile. Non vede gli altri tuoi file.'
+    : s.expired ? `L'accesso a ${s.label} è scaduto: ricollegalo per continuare a salvare.`
+      : `Collegato a ${s.label}. I quaderni si salvano quando torni alla libreria.${s.last ? ' Ultimo salvataggio: ' + new Date(s.last).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) + '.' : ''}`);
+  $('#drive-connect').innerHTML = drive.available().filter(a => !on && (!s || a.kind === s.kind))
+    .map(a => `<button type="button" class="primary" data-kind="${a.kind}">${s ? 'Ricollega' : 'Collega'} ${a.label}</button>`).join('');
+  $('#drive-save').hidden = !on;
+  $('#drive-off').hidden = !s;
+  $('#drive-list').innerHTML = '';
+  if (!on) return;
+  try {
+    driveFiles = await drive.list();
+    $('#drive-list').innerHTML = driveFiles.map((f, i) => `<li><span class="f-name"><b>${esc(f.name.replace(/ \[[0-9a-f]{8}\]\.grafitenote$/, ''))}</b><small>${new Date(f.date).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}</small></span><button type="button" data-i="${i}">Apri copia</button></li>`).join('')
+      || '<li class="empty">Ancora vuoto. Tocca "Salva tutto ora" per la prima copia.</li>';
+  } catch (err) { $('#drive-status').textContent = `${s.label}: ${err.message}`; }
+}
+
+$('#btn-drive').hidden = !drive.available().length;
+$('#btn-drive').onclick = () => { $('#dlg-drive').showModal(); refreshDrive(); };
+$('#drive-close').onclick = () => $('#dlg-drive').close();
+$('#drive-connect').onclick = async e => {
+  const kind = e.target.dataset.kind;
+  if (!kind) return;
+  try {
+    const wait = drive.connect(kind);
+    $('#drive-status').textContent = 'Completa l\'accesso nella finestra che si è aperta…';
+    await wait;
+    driveWarned = false;
+    await refreshDrive();
+  } catch (err) { refreshDrive('Collegamento non riuscito: ' + err.message); }
+};
+$('#drive-save').onclick = async () => {
+  $('#drive-status').textContent = 'Salvo i quaderni…';
+  try {
+    await sync.syncNow(); // prima le novità degli altri dispositivi, per non archiviare una versione vecchia
+    const { saved, errors } = await drive.save((await activeNotebooks()).map(n => n.id), forDrive);
+    await refreshDrive([saved === 1 ? '1 quaderno salvato.' : saved ? `${saved} quaderni salvati.` : errors.length ? '' : 'Era già tutto aggiornato.', ...errors].filter(Boolean).join(' '));
+  } catch (err) { refreshDrive('Salvataggio non riuscito: ' + err.message); }
+};
+$('#drive-off').onclick = async () => {
+  if (!confirm('Scollegare l\'archivio? I file già salvati restano nel tuo account.')) return;
+  await drive.disconnect();
+  refreshDrive();
+};
+$('#drive-list').onclick = async e => {
+  const f = driveFiles[e.target.dataset.i];
+  if (!f) return;
+  $('#drive-status').textContent = 'Scarico la copia…';
+  try {
+    const id = await importCopy(await drive.read(f));
+    $('#dlg-drive').close();
+    location.hash = '#/nb/' + id;
+  } catch (err) { refreshDrive('Copia non aperta: ' + err.message); }
+};
 
 // ---------- account e stato sync ----------
 

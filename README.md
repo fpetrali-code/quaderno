@@ -23,6 +23,8 @@ Costi: zero. Il codice gira su un hosting statico gratuito (GitHub Pages o Cloud
 - Export in PDF: su iPad apre il foglio di condivisione (AirDrop verso il Mac, File, Mail), su computer scarica il file
 - Pannello pagine con miniature: sposta, duplica, elimina pagine
 - Cartelle nella libreria: "Nuova cartella" per crearle, menu ⋯ per rinominarle, unirle o eliminarle (i quaderni restano). Le cartelle ancora vuote si vedono solo sul dispositivo dove le crei
+- Archivio esterno: colleghi il tuo account Google Drive o OneDrive e ogni quaderno viene salvato lì, in PDF e in copia modificabile `.grafitenote` (vedi sotto)
+- Copia modificabile: menu ⋯ → "Esporta copia modificabile". "Importa" la riapre come quaderno nuovo, con tratti, allegati e registrazioni
 - Ricerca per titolo
 - Annulla e ripeti (anche con tocco a due e tre dita), zoom con due dita
 - Sync automatica tra dispositivi, ogni 15 secondi e dopo ogni modifica
@@ -85,6 +87,24 @@ La cartella `ios` è la stessa app impacchettata con Capacitor 9, con in più il
 Nell'editor dell'app iPad, il pulsante con la stella trascrive la scrittura a mano in testo. Su iPad con Apple Intelligence (iPadOS 26, chip M1, A17 Pro o successivi) riassume anche la pagina o il quaderno (prime 20 pagine) e risponde a domande. Le trascrizioni delle registrazioni in un'altra lingua vengono tradotte in italiano dal traduttore di iPadOS (serve iPadOS 18; la prima volta per una lingua l'iPad chiede di scaricarla).
 
 Tutto gira sull'iPad con i motori di Apple: gratis, senza chiavi, le note non escono dal dispositivo. Nel browser il pulsante non c'è: lì si usa il connettore qui sotto.
+
+## Archivio esterno (Google Drive, OneDrive)
+
+Dalla libreria, "Archivio" collega l'account e salva i quaderni quando torni alla libreria. "Apri copia" ne riapre uno come quaderno nuovo. La sincronizzazione tra dispositivi resta su Supabase: l'archivio è una seconda copia, non viene riletto da solo. L'app vede solo i file che ha creato lei e non cancella mai niente dal drive. iCloud non permette l'accesso con account alle app di altri: su iPad si usa da "Importa" ed "Esporta", scegliendo iCloud Drive in File.
+
+Il pulsante compare quando in `config.js` ci sono gli ID delle app registrate (gratis, sono pubblici e non segreti; **non** inserire mai un "client secret"):
+
+**Google** ([console.cloud.google.com](https://console.cloud.google.com)): crea un progetto, attiva "Google Drive API", configura la schermata di consenso (utenti esterni, ambito `drive.file`) e pubblicala in produzione. Poi crea due ID client OAuth:
+- "Applicazione web", URI di reindirizzamento `https://fpetrali-code.github.io/quaderno/oauth.html` → `googleClientId`
+- "iOS", bundle ID `it.golduck.grafitenote` → `googleIosClientId`
+
+**Microsoft** ([entra.microsoft.com](https://entra.microsoft.com) → Registrazioni app): nuova registrazione "GrafiteNote", account di qualsiasi organizzazione e personali. In Autenticazione aggiungi due piattaforme:
+- "Applicazione a pagina singola" con lo stesso indirizzo `oauth.html`
+- "iOS/macOS" con bundle ID `it.golduck.grafitenote`
+
+In Autorizzazioni API aggiungi Microsoft Graph, delegata, `Files.ReadWrite.AppFolder`. L'ID applicazione va in `microsoftClientId`.
+
+Durata dell'accesso: nell'app iPad resta attivo. Nel browser Google scade dopo un'ora e Microsoft dopo un giorno, poi l'app chiede di ricollegarsi: un accesso più lungo richiederebbe un server con una chiave segreta.
 
 ## Claude
 

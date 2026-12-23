@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="it">
+<meta charset="utf-8">
+<title>GrafiteNote</title>
+<p>Accesso completato, puoi chiudere questa finestra.</p>
+<script>
+  // Google e Microsoft tornano qui dopo l'accesso: la risposta passa all'app, solo dentro questo sito.
+  new BroadcastChannel('grafitenote-oauth').postMessage(location.href);
+  history.replaceState(null, '', location.pathname);
+  window.close();
+</script>
+</html>

@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import Capacitor
+import AuthenticationServices
 import Speech
 import Vision
 import Translation
@@ -61,6 +62,7 @@ public class QuadernoPlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "Quaderno"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "webAuth", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "speechLocales", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "transcribe", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "aiStatus", returnType: CAPPluginReturnPromise),
@@ -90,6 +92,26 @@ public class QuadernoPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             sheet.completionWithItemsHandler = { _, _, _, _ in call.resolve() }
             vc.present(sheet, animated: true)
+        }
+    }
+
+    private var authSession: ASWebAuthenticationSession?
+
+    // Accesso a Google e Microsoft nella finestra di sistema: dentro la pagina dell'app Google lo rifiuta.
+    @objc func webAuth(_ call: CAPPluginCall) {
+        guard let url = URL(string: call.getString("url") ?? ""), let scheme = call.getString("scheme") else {
+            return call.reject("indirizzo di accesso mancante")
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return call.reject("app non pronta") }
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { back, error in
+                if let back = back { call.resolve(["url": back.absoluteString]) }
+                else if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin { call.reject("accesso annullato") }
+                else { call.reject(error?.localizedDescription ?? "accesso non riuscito", nil, error) }
+            }
+            session.presentationContextProvider = self
+            self.authSession = session
+            if !session.start() { call.reject("la finestra di accesso non si apre") }
         }
     }
 
@@ -238,5 +260,11 @@ struct Traduttore: View {
             do { fine(try await session.translate(testo).targetText, nil) }
             catch { fine(nil, error) }
         }
+    }
+}
+
+extension QuadernoPlugin: ASWebAuthenticationPresentationContextProviding {
+    public func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        bridge?.viewController?.view.window ?? ASPresentationAnchor()
     }
 }

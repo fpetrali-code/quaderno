@@ -78,7 +78,7 @@ async function loadPages() {
 }
 
 // File del quaderno (PDF di origine, allegati, audio): dal dispositivo, altrimenti dal cloud.
-async function blobOf(n, key) {
+export async function blobOf(n, key) {
   return (await db.get('files', key || n.id)) || (await (key ? sync.fetchFile(n, key) : sync.fetchPdf(n)).catch(() => null));
 }
 
@@ -730,17 +730,25 @@ export async function remoteChanged(changed) {
 
 // ---------- export ----------
 
-export async function exportNotebook(n) {
-  toast('Preparo il PDF…', 10000);
+// Pagine salvate di un quaderno, in ordine e senza quelle eliminate.
+export async function pagesInOrder(n) {
   const byId = new Map((await db.pagesOf(n.id)).map(p => [p.id, p]));
-  const list = n.pages.map(id => byId.get(id)).filter(p => p && !p.deleted);
+  return n.pages.map(id => byId.get(id)).filter(p => p && !p.deleted);
+}
+
+export async function pdfOf(n, list) {
   const blobs = new Map();
   for (const key of new Set(list.filter(p => p.bg === 'pdf').map(p => p.pf || ''))) {
     const b = await blobOf(n, key);
-    if (!b) return toast('PDF originale non disponibile offline');
+    if (!b) throw new Error('PDF originale non disponibile offline');
     blobs.set(key, b);
   }
-  const out = await exportPdf(list, key => blobs.get(key));
+  return exportPdf(list, key => blobs.get(key));
+}
+
+export async function exportNotebook(n) {
+  toast('Preparo il PDF…', 10000);
+  const out = await pdfOf(n, await pagesInOrder(n));
   toast('PDF pronto', 1500);
   deliverFile(out, safeName(n.title) + '.pdf');
 }

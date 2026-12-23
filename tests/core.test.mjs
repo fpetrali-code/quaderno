@@ -8,6 +8,7 @@ import {
 import { afterPush, takeRemote } from '../js/sync.js';
 import { exportPdf } from '../js/pdfdoc.js';
 import { readGoodnotes, toItem } from '../js/goodnotes.js';
+import { zip, packNotebook, unpackNotebook } from '../js/archive.js';
 import { folderNames, checkFolderName, SHARED, MAX_NAME } from '../js/folders.js';
 
 const stroke = (pts, extra = {}) => ({ i: 'a', t: 'pen', c: '#1f2937', w: 2, p: pts.flatMap(([x, y]) => [x, y, 0.5]), ...extra });
@@ -274,4 +275,23 @@ test('cartelle: il nome è ripulito e non può essere vuoto, troppo lungo, riser
   assert.throws(() => checkFolderName('x'.repeat(MAX_NAME + 1), []), /al massimo/);
   assert.throws(() => checkFolderName(SHARED.toUpperCase(), []), /riservato/);
   assert.throws(() => checkFolderName('LAVORO', ['Lavoro']), /Esiste già/);
+});
+
+test('copia .grafitenote: andata e ritorno con file, identificativi nuovi e contenuti non fidati ripuliti', async () => {
+  const n = { id: 'N', title: 'Prova', folder: 'Casa', pdf: true, pdfPending: true, dirty: true, rev: 7, pages: ['P', 'Q'], files: [{ id: 'F', kind: 'audio', name: 'voce.m4a', mime: 'audio/mp4', size: 3 }, { id: 'G', kind: 'pdf', name: 'g.pdf' }] };
+  const img = src => ({ i: 'x', t: 'img', x: 0, y: 0, w: 1, h: 1, src });
+  const pages = [{ id: 'P', nb: 'N', bg: 'lines', pc: '"><img onerror=1>', w: 10, h: 20, items: [stroke([[1, 2]]), img('https://spia.example/a.png'), img('data:image/png;base64,AA')] }, { id: 'Q', nb: 'N', bg: 'pdf', pp: 0, pf: 'G', w: 5, h: 5, items: [] }];
+  const data = { '': 'origine', F: 'aud', G: 'secondo' };
+  const file = await packNotebook(n, pages, async k => new Blob([data[k]]));
+  let k = 0;
+  const out = await unpackNotebook(file, () => 'nuovo' + k++);
+  assert.equal(out.notebook.title, 'Prova');
+  assert.ok(!['N', 'P', 'Q', 'F', 'G'].some(x => JSON.stringify([out.notebook.id, out.notebook.pages, out.notebook.files.map(f => f.id)]).includes(`"${x}"`)));
+  assert.deepEqual(out.pages.map(p => p.id), out.notebook.pages);
+  assert.equal(out.pages[0].pc, '');
+  assert.deepEqual(out.pages[0].items.map(i => i.t), ['pen', 'img']);
+  assert.equal(await out.blobs.get(out.notebook.id).text(), 'origine');
+  assert.equal(await out.blobs.get(out.pages[1].pf).text(), 'secondo');
+  await assert.rejects(packNotebook(n, pages, async () => null), /non è su questo dispositivo/); // mai una copia incompleta
+  await assert.rejects(unpackNotebook(await zip([['a.txt', new Blob(['x'])]]), () => 'z'), /non è una copia/);
 });

@@ -4,4 +4,9 @@
 export const CONFIG = {
   supabaseUrl: 'https://astcyhfgkmvpgmiikxsw.supabase.co',
   supabaseKey: 'sb_publishable_9tU68V9RU1Zn9i023oj4sg_y06Q8XjM',
+  // Archivio esterno: ID delle app registrate su Google Cloud e Microsoft Entra (vedi README). Sono pubblici, non segreti.
+  // Finché sono vuoti il pulsante "Archivio" non compare.
+  googleClientId: '', // tipo "Applicazione web", per il sito
+  googleIosClientId: '', // tipo "iOS", per l'app iPad
+  microsoftClientId: '',
 };

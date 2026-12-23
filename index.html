@@ -26,7 +26,8 @@
     <input id="search" type="search" placeholder="Cerca quaderni" aria-label="Cerca quaderni">
     <button id="btn-new" class="primary">Nuovo</button>
     <button id="btn-new-folder">Nuova cartella</button>
-    <button id="btn-import" title="PDF, immagini, Word, PowerPoint, quaderni o backup di GoodNotes">Importa</button>
+    <button id="btn-import" title="PDF, immagini, Word, PowerPoint, quaderni o backup di GoodNotes, copie di GrafiteNote">Importa</button>
+    <button id="btn-drive" hidden>Archivio</button>
     <button id="btn-account"><span class="dot" data-s="off"></span><span id="acct-label">Accedi</span></button>
   </header>
   <div id="grid"></div>
@@ -120,6 +121,14 @@
       <button id="acct-in" value="in" class="primary">Accedi</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="dlg-drive">
+  <h2>Archivio esterno</h2>
+  <p id="drive-status" aria-live="polite"></p>
+  <div id="drive-connect" class="actions"></div>
+  <ul id="drive-list"></ul>
+  <div class="actions"><button id="drive-off">Scollega</button><button id="drive-close">Chiudi</button><button id="drive-save" class="primary">Salva tutto ora</button></div>
 </dialog>
 
 <dialog id="dlg-share">
