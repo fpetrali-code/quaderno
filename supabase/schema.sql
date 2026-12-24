@@ -155,7 +155,10 @@ drop policy if exists "solo le proprie righe" on public.notebooks;
 drop policy if exists "notebooks: lettura" on public.notebooks;
 drop policy if exists "notebooks: nuovi" on public.notebooks;
 drop policy if exists "notebooks: modifica" on public.notebooks;
-create policy "notebooks: lettura" on public.notebooks for select to authenticated using (public.can_access_nb(id::text));
+-- user_id si confronta sulla riga stessa: durante l'inserimento can_access_nb non vede ancora il quaderno nuovo,
+-- e l'app, che rilegge quello che salva, se lo vedrebbe rifiutare.
+create policy "notebooks: lettura" on public.notebooks for select to authenticated
+  using (user_id = (select auth.uid()) or public.can_access_nb(id::text));
 create policy "notebooks: nuovi" on public.notebooks for insert to authenticated with check (user_id = auth.uid());
 create policy "notebooks: modifica" on public.notebooks for update to authenticated
   using (public.can_access_nb(id::text)) with check (public.can_access_nb(id::text));
