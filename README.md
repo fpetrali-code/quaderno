@@ -26,7 +26,7 @@ Costi: zero. Il codice gira su un hosting statico gratuito (GitHub Pages o Cloud
 - Export in PDF: su iPad apre il foglio di condivisione (AirDrop verso il Mac, File, Mail), su computer scarica il file
 - Pannello pagine con miniature: sposta, duplica, elimina pagine
 - Cartelle nella libreria: "Nuova cartella" per crearle, menu ⋯ per rinominarle, unirle o eliminarle (i quaderni restano). Le cartelle ancora vuote si vedono solo sul dispositivo dove le crei
-- Backup: colleghi il tuo account Google Drive o OneDrive e ogni quaderno viene salvato lì, in PDF e in copia modificabile `.grafitenote` (vedi sotto)
+- Backup: scegli iCloud (solo nell'app), Google Drive o OneDrive e ogni quaderno viene salvato lì, in PDF e in copia modificabile `.grafitenote` (vedi sotto)
 - Copia modificabile: menu ⋯ → "Esporta copia modificabile". "Importa" la riapre come quaderno nuovo, con tratti, allegati e registrazioni
 - Ricerca per titolo e nel contenuto: testo digitato e scrittura a mano. La scrittura la legge l'app iPad quando torni alla libreria, poi si cerca da tutti i dispositivi; toccando il risultato si apre la pagina giusta
 - Continuità: nella libreria "Continua da iPad" riapre l'ultimo quaderno alla pagina dove eri. Con Handoff attivo il Mac mostra l'icona nel Dock
@@ -103,11 +103,13 @@ Il pulsante con la stella, "Chiedi a Claude, ChatGPT o Gemini…", prepara il PD
 
 Per far leggere e scrivere i quaderni direttamente all'AI, dal computer, c'è il connettore qui sotto: funziona con Claude, con Codex (ChatGPT) e con Gemini CLI.
 
-## Backup (Google Drive, OneDrive)
+## Backup (iCloud, Google Drive, OneDrive)
 
-Da Impostazioni, "Backup" collega l'account e salva tutti i quaderni; poi li aggiorna quando torni alla libreria. Non serve l'account GrafiteNote, che riguarda solo la sincronizzazione. Si usa un servizio alla volta. "Apri copia" ne riapre uno come quaderno nuovo. La sincronizzazione tra dispositivi resta su Supabase: il backup è una seconda copia, non viene riletto da solo. L'app vede solo i file che ha creato lei e non cancella mai niente dal drive. iCloud non permette l'accesso con account alle app di altri: su iPad si usa da "Importa" ed "Esporta", scegliendo iCloud Drive in File.
+Da Impostazioni, "Backup" collega l'account e salva tutti i quaderni; poi li aggiorna quando torni alla libreria. Non serve l'account GrafiteNote, che riguarda solo la sincronizzazione. Si usa un servizio alla volta. "Apri copia" ne riapre uno come quaderno nuovo. La sincronizzazione tra dispositivi resta su Supabase: il backup è una seconda copia, non viene riletto da solo. L'app vede solo i file che ha creato lei e non cancella mai niente dal drive. 
 
-Il pulsante compare quando in `config.js` ci sono gli ID delle app registrate (gratis, sono pubblici e non segreti; **non** inserire mai un "client secret"):
+**iCloud** c'è solo nell'app: usa l'account del dispositivo e mette i quaderni nella cartella GrafiteNote di iCloud Drive, visibile nell'app File. Apple non offre un accesso equivalente ai siti. Prima di pubblicare l'app, in [developer.apple.com](https://developer.apple.com/account/resources/identifiers/list) crea il contenitore `iCloud.it.golduck.grafitenote` e abilita iCloud con quel contenitore nell'App ID `it.golduck.grafitenote`: senza, la firma dell'app viene rifiutata.
+
+Google Drive e OneDrive compaiono quando in `config.js` ci sono gli ID delle app registrate (gratis, sono pubblici e non segreti; **non** inserire mai un "client secret"):
 
 **Google** ([console.cloud.google.com](https://console.cloud.google.com)): crea un progetto, attiva "Google Drive API", configura la schermata di consenso (utenti esterni, ambito `drive.file`) e pubblicala in produzione. Poi crea due ID client OAuth:
 - "Applicazione web", URI di reindirizzamento `https://fpetrali-code.github.io/quaderno/oauth.html` → `googleClientId`
@@ -162,5 +164,5 @@ Esempi: "riassumi il quaderno Fisica", "cerca dove ho scritto preventivo", "crea
 - Test: `node --test tests/core.test.mjs`
 - Dopo una modifica a `supabase/schema.sql` va rieseguito tutto il file nel SQL Editor (è scritto per poterlo rieseguire). Va fatto prima di pubblicare il codice che usa le colonne nuove.
 - Ogni modifica ai file dell'app richiede di cambiare `CACHE` in `sw.js`, altrimenti gli iPad tengono la versione vecchia più a lungo.
-- Struttura: `js/ink.js` geometria dei tratti (pura, testata), `js/editor.js` editor, `js/app.js` libreria e account, `js/sync.js` sync Supabase, `js/folders.js` regole delle cartelle (pura, testata), `js/backup.js` regole del backup (pura, testata), `js/drive.js` servizi di backup, `js/db.js` archivio locale IndexedDB, `js/pdfdoc.js` lettura ed export PDF, `js/importers.js` zip, immagini e conversione Word/PowerPoint, `sw.js` funzionamento offline.
+- Struttura: `js/ink.js` geometria dei tratti (pura, testata), `js/editor.js` editor, `js/app.js` libreria e account, `js/sync.js` sync Supabase, `js/folders.js` regole delle cartelle (pura, testata), `js/backup.js` regole del backup (pura, testata), `js/drive.js` servizi di backup, `js/icloud.js` backup in iCloud tramite l'app, `js/db.js` archivio locale IndexedDB, `js/pdfdoc.js` lettura ed export PDF, `js/importers.js` zip, immagini e conversione Word/PowerPoint, `sw.js` funzionamento offline.
 - Librerie in `vendor/`, senza passaggi di build: pdf.js 4.10.38, pdf-lib 1.17.1, perfect-freehand 1.2.2, supabase-js 2.120.1.
