@@ -10,6 +10,7 @@ import { exportPdf } from '../js/pdfdoc.js';
 import { readGoodnotes, toItem } from '../js/goodnotes.js';
 import { zip, packNotebook, unpackNotebook } from '../js/archive.js';
 import { folderNames, checkFolderName, SHARED, MAX_NAME } from '../js/folders.js';
+import { notYetSaved, backupSummary } from '../js/backup.js';
 
 const stroke = (pts, extra = {}) => ({ i: 'a', t: 'pen', c: '#1f2937', w: 2, p: pts.flatMap(([x, y]) => [x, y, 0.5]), ...extra });
 
@@ -399,4 +400,16 @@ test('export: tabella, grafico, riempimento e tratti nuovi finiscono nel PDF', a
     { i: 's', t: 'shape', c: '#000000', w: 2, f: '#ffcc00', p: shapePoints('star', 10, 10, 90, 90) }];
   const { PDFDocument } = await import('../vendor/pdf-lib.esm.min.js');
   assert.equal((await PDFDocument.load(await (await exportPdf([{ bg: 'blank', w: 595, h: 842, items }], () => null)).arrayBuffer())).getPageCount(), 1);
+});
+
+test('backup: in coda solo i quaderni mai salvati, senza ripeterli', () => {
+  assert.deepEqual(notYetSaved(['a', 'b', 'c'], { saved: { a: 'x' }, pending: ['b'] }), ['c']);
+});
+
+test('backup: lo stato dice ultimo salvataggio, coda ed errori', () => {
+  const state = { last: null, pending: 0, error: null, expired: false }, date = d => 'il ' + d;
+  assert.equal(backupSummary(state, null, date), 'Ancora nessun salvataggio.');
+  assert.equal(backupSummary({ ...state, last: '24/12', pending: 2, error: 'spazio finito.' }, null, date), 'Ultimo salvataggio: il 24/12. Da salvare: 2 quaderni. Ultimo errore: spazio finito.');
+  assert.equal(backupSummary({ ...state, pending: 1 }, { done: 3, total: 9 }, date), 'Salvo 3 di 9…');
+  assert.match(backupSummary({ ...state, expired: true }, null, date), /scaduto/);
 });

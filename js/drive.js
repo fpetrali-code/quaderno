@@ -1,14 +1,16 @@
-// Archivio esterno: una cartella nel Google Drive o nel OneDrive dell'utente, con il PDF e la copia modificabile
+// Backup: una cartella nel Google Drive o nel OneDrive dell'utente, con il PDF e la copia modificabile
 // di ogni quaderno. I permessi richiesti valgono solo per i file creati da GrafiteNote, non per il resto del drive.
 // L'app non ha segreti: sul sito accesso con PKCE (Microsoft) o token breve (Google), nell'app iPad PKCE per entrambi.
 import { CONFIG } from '../config.js';
 import * as db from './db.js';
 import { isNative, safeName } from './ui.js';
+import { notYetSaved } from './backup.js';
 
 const SITE = () => new URL('oauth.html', document.baseURI).href;
 const APPS = {
   google: {
     label: 'Google Drive',
+    about: 'Nel tuo account Google.',
     clientId: () => (isNative ? CONFIG.googleIosClientId : CONFIG.googleClientId),
     redirect: id => (isNative ? id.split('.').reverse().join('.') + ':/oauth2redirect' : SITE()),
     auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token',
@@ -18,6 +20,7 @@ const APPS = {
   },
   microsoft: {
     label: 'OneDrive',
+    about: 'Nel tuo account Microsoft, personale o Microsoft 365.',
     clientId: () => CONFIG.microsoftClientId,
     redirect: () => (isNative ? 'msauth.it.golduck.grafitenote://auth' : SITE()),
     auth: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize', token: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
@@ -27,7 +30,7 @@ const APPS = {
   },
 };
 
-export const available = () => Object.keys(APPS).filter(k => APPS[k].clientId()).map(k => ({ kind: k, label: APPS[k].label }));
+export const available = () => Object.keys(APPS).filter(k => APPS[k].clientId()).map(k => ({ kind: k, label: APPS[k].label, about: APPS[k].about }));
 
 const load = () => db.get('meta', 'drive');
 const store = d => db.put('meta', d, 'drive');
@@ -35,7 +38,7 @@ const patch = async p => { const d = await load(); if (d) await store({ ...d, ..
 
 export async function status() {
   const d = await load();
-  return d ? { kind: d.kind, label: APPS[d.kind].label, expired: Date.now() > d.exp && !d.refresh, pending: d.pending.length, last: d.last } : null;
+  return d ? { kind: d.kind, label: APPS[d.kind].label, expired: Date.now() > d.exp && !d.refresh, pending: d.pending.length, last: d.last, error: d.error } : null;
 }
 
 // ---------- accesso ----------
@@ -185,14 +188,23 @@ export async function touch(id) {
   if (d && !d.pending.includes(id)) await patch({ pending: [...d.pending, id] });
 }
 
+// Mette in coda i quaderni che nel servizio collegato non ci sono ancora.
+export async function queueNew(ids) {
+  const d = await load(), fresh = d ? notYetSaved(ids, d) : [];
+  if (fresh.length) await patch({ pending: [...d.pending, ...fresh] });
+}
+
 let running = null;
 // make(id) -> null se il quaderno non va salvato, altrimenti { n, text, files: async () => [[estensione, blob], ...] }.
 // Restituisce quanti ne ha salvati e gli errori; quelli non riusciti restano in attesa.
-export function save(ids, make) {
+// onProgress({ done, total }) a ogni quaderno. L'ultimo errore resta nello stato finché un salvataggio non riesce del tutto.
+export function save(ids, make, onProgress = () => {}) {
   return (running = (running || Promise.resolve()).catch(() => {}).then(async () => {
     const s = await service(), errors = [];
     let there = ids && await s.list(), saved = 0; // a richiesta si controlla anche che i file ci siano ancora
-    for (const id of ids ?? (await load()).pending) {
+    const queue = ids ?? (await load()).pending;
+    for (const [i, id] of queue.entries()) {
+      onProgress({ done: i + 1, total: queue.length });
       try {
         const m = await make(id), h = m && await hash(m.text);
         if (m && ((await load()).saved[id] !== h || (ids && !there.some(f => f.name.endsWith(tail(m.n, 'grafitenote')))))) {
@@ -208,6 +220,10 @@ export function save(ids, make) {
         errors.push(e.message);
       }
     }
+    await patch({ error: errors[0] || null });
     return { saved, errors };
+  }).catch(async e => {
+    await patch({ error: e.message });
+    throw e;
   }));
 }
