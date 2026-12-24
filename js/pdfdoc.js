@@ -1,5 +1,6 @@
 // PDF: lettura e disegno con pdf.js, export con pdf-lib. Caricati solo quando servono.
-import { paperMarks, holeMarks, PAPER_COLOR, LABEL_COLOR, HOLE_COLOR, outline, svgPath, HL_ALPHA, wrapText } from './ink.js';
+import { paperMarks, holeMarks, PAPER_COLOR, LABEL_COLOR, HOLE_COLOR, strokeSvg, strokeAlpha, fillSvg, wrapText } from './ink.js';
+import { gridMarks } from './grid.js';
 
 let lib;
 async function pdfjs() {
@@ -82,10 +83,16 @@ export async function exportPdf(pages, getBlob) {
       if (p.holes) for (const [x, y] of holeMarks(p.h)) page.drawCircle({ x, y: p.h - y, size: 6, color: rgbOf(rgb, HOLE_COLOR), borderColor: color, borderWidth: 0.6 });
     }
     for (const it of p.items) {
-      if (it.p) {
-        const d = svgPath(outline(it));
+      if (it.t === 'grid') {
+        for (const m of gridMarks(it, (t, s) => font.widthOfTextAtSize(winAnsi(t), s))) {
+          if (m.d) page.drawSvgPath(m.d, { x: ox, y: top, color: rgbOf(rgb, m.c), opacity: m.a ?? 1, borderWidth: 0 });
+          else page.drawText(winAnsi(m.v), { x: ox + m.x, y: top - m.y, size: m.s, font, color: rgbOf(rgb, m.c) });
+        }
+      } else if (it.p) {
+        if (it.f) page.drawSvgPath(fillSvg(it), { x: ox, y: top, color: rgbOf(rgb, it.f), borderWidth: 0 });
+        const d = strokeSvg(it);
         // drawSvgPath capovolge l'asse y: con y = bordo alto le coordinate della pagina restano valide
-        if (d) page.drawSvgPath(d, { x: ox, y: top, color: rgbOf(rgb, it.c), opacity: it.t === 'hl' ? HL_ALPHA : 1, borderWidth: 0 });
+        if (d) page.drawSvgPath(d, { x: ox, y: top, color: rgbOf(rgb, it.c), opacity: strokeAlpha(it), borderWidth: 0 });
       } else if (it.t === 'text') {
         const lines = wrapText(winAnsi(it.v), it.w, t => font.widthOfTextAtSize(t, it.s));
         lines.forEach((l, i) => page.drawText(l, { x: ox + it.x, y: top - it.y - (i * 1.25 + 0.85) * it.s, size: it.s, font, color: rgbOf(rgb, it.c) }));

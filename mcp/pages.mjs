@@ -1,12 +1,14 @@
 // Parti pure del connettore (senza rete): pagina -> SVG, testo -> pagine, intervalli di pagine.
-import { paperMarks, holeMarks, outline, svgPath, wrapText, uid, A4, HL_ALPHA, PAPER_COLOR, LABEL_COLOR, HOLE_COLOR } from '../js/ink.js';
+import { paperMarks, holeMarks, strokeSvg, strokeAlpha, fillSvg, wrapText, uid, cleanPage, A4, PAPER_COLOR, LABEL_COLOR, HOLE_COLOR } from '../js/ink.js';
+import { gridMarks } from '../js/grid.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 // shortcut: larghezza media di Helvetica al posto della misura vera, va bene per l'a capo approssimato
 const measure = s => t => t.length * s * 0.52;
 
 // La pagina come la vedi nell'app (carta, tratti, testi, foto). Le pagine PDF hanno fondo bianco: il loro testo va a parte.
-export function pageSvg(p) {
+export function pageSvg(raw) {
+  const p = cleanPage(raw); // può averla scritta un altro: niente immagini dal disco o dalla rete
   const { w, h } = p, out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`,
     `<rect width="${w}" height="${h}" fill="${p.bg !== 'pdf' && p.pc ? p.pc : '#fff'}"/>`];
   if (p.bg !== 'pdf') {
@@ -19,9 +21,15 @@ export function pageSvg(p) {
     if (p.holes) out.push(...holeMarks(h).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="6" fill="${HOLE_COLOR}" stroke="${PAPER_COLOR}" stroke-width="0.6"/>`));
   }
   for (const it of p.items || []) {
-    if (it.p) {
-      const d = svgPath(outline(it));
-      if (d) out.push(`<path d="${d}" fill="${it.c}"${it.t === 'hl' ? ` fill-opacity="${HL_ALPHA}"` : ''}/>`);
+    if (it.t === 'grid') {
+      for (const m of gridMarks(it, (t, s) => measure(s)(t))) {
+        out.push(m.d ? `<path d="${m.d}" fill="${m.c}" fill-opacity="${m.a ?? 1}"/>`
+          : `<text x="${m.x}" y="${m.y}" font-family="Arial" font-size="${m.s}" fill="${m.c}">${esc(m.v)}</text>`);
+      }
+    } else if (it.p) {
+      if (it.f) out.push(`<path d="${fillSvg(it)}" fill="${it.f}"/>`);
+      const d = strokeSvg(it), a = strokeAlpha(it);
+      if (d) out.push(`<path d="${d}" fill="${it.c}"${a < 1 ? ` fill-opacity="${a}"` : ''}/>`);
     } else if (it.t === 'text') {
       wrapText(it.v, it.w, measure(it.s)).forEach((l, i) =>
         out.push(`<text x="${it.x}" y="${it.y + (i * 1.25 + 0.85) * it.s}" font-family="Arial" font-size="${it.s}" fill="${it.c}">${esc(l)}</text>`));
@@ -32,8 +40,8 @@ export function pageSvg(p) {
   return out.join('') + '</svg>';
 }
 
-export const typedText = p => (p.items || []).filter(it => it.t === 'text' && it.v.trim()).map(it => it.v.trim());
-export const hasDrawing = p => (p.items || []).some(it => it.p || it.t === 'img');
+export const typedText = p => (p.items || []).filter(it => (it.t === 'text' || it.t === 'grid') && it.v.trim()).map(it => it.v.trim());
+export const hasDrawing = p => (p.items || []).some(it => (it.p && it.t !== 'grid') || it.t === 'img');
 
 // Testo lungo -> pagine A4 con una casella di testo ciascuna.
 export function textPages(text, nbId) {

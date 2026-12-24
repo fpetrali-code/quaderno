@@ -3,11 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  outline, svgPath, addPoint, bbox, hitStroke, inPoly, lassoPick, transform, shapePoints, wrapText, paperMarks, holeMarks, PAPERS, A4,
+  outline, svgPath, addPoint, bbox, hitStroke, inPoly, lassoPick, transform, shapePoints, recognizeShape, wrapText, paperMarks, holeMarks, PAPERS, A4, cleanPage, cleanNotebook,
 } from '../js/ink.js';
 import { afterPush, takeRemote } from '../js/sync.js';
 import { exportPdf } from '../js/pdfdoc.js';
 import { readGoodnotes, toItem } from '../js/goodnotes.js';
+import { zip, packNotebook, unpackNotebook } from '../js/archive.js';
+import { folderNames, checkFolderName, SHARED, MAX_NAME } from '../js/folders.js';
 
 const stroke = (pts, extra = {}) => ({ i: 'a', t: 'pen', c: '#1f2937', w: 2, p: pts.flatMap(([x, y]) => [x, y, 0.5]), ...extra });
 
@@ -25,6 +27,34 @@ test('addPoint scarta i punti troppo vicini', () => {
   const s = stroke([]);
   addPoint(s, 0, 0, 0.5); addPoint(s, 0.2, 0.2, 0.5); addPoint(s, 5, 5, 0.7);
   assert.deepEqual(s.p, [0, 0, 0.5, 5, 5, 0.7]);
+});
+
+// Larghezza a metà di un tratto dritto, misurata di traverso alla sua direzione.
+function midWidth(t, dx, dy, pressure = 0.5) {
+  const pts = Array.from({ length: 41 }, (_, k) => [100 + dx * k * 2, 100 + dy * k * 2, pressure]);
+  const poly = outline({ t, w: 4, p: pts.flat() }), len = Math.hypot(dx, dy), [mx, my] = pts[20];
+  const near = poly.filter(([x, y]) => Math.abs((x - mx) * dx + (y - my) * dy) / len < 8);
+  const side = near.map(([x, y]) => ((x - mx) * -dy + (y - my) * dx) / len);
+  return Math.max(...side) - Math.min(...side);
+}
+
+test('stilografica: sottile lungo il taglio del pennino, piena di traverso, più larga se si preme', () => {
+  const thin = midWidth('fountain', 1, -1), full = midWidth('fountain', 1, 1);
+  assert.ok(full > thin * 1.7, `${full} contro ${thin}`);
+  assert.ok(midWidth('fountain', 1, 1, 0.9) > midWidth('fountain', 1, 1, 0.2) * 1.7);
+  assert.ok(Math.abs(midWidth('pen', 1, -1) - midWidth('pen', 1, 1)) < 0.1, 'la penna normale non dipende dalla direzione');
+});
+
+test('stilografica: anche un punto e un accento restano visibili', () => {
+  assert.ok(svgPath(outline({ t: 'fountain', w: 2, p: [20, 20, 0.5] })).length > 10);
+  const [x0, , x1] = outline({ t: 'fountain', w: 2, p: [20, 20, 0.5, 22, 21, 0.5] }).reduce(([a, , b], [x]) => [Math.min(a, x), 0, Math.max(b, x)], [Infinity, 0, -Infinity]);
+  assert.ok(x1 - x0 > 1.5);
+});
+
+test('stilografica: con pochi punti il tratto resta pieno al centro, non si assottiglia da un capo all\'altro', () => {
+  const poly = outline({ t: 'fountain', w: 4, p: [0, 0, 0.5, 50, 50, 0.5, 100, 100, 0.5] });
+  const widthAt = c => { const s = poly.filter(([x, y]) => Math.abs((x + y) / 2 - c) < 4).map(([x, y]) => (x - y) / Math.SQRT2); return Math.max(...s) - Math.min(...s); };
+  assert.ok(widthAt(20) > widthAt(50) * 0.9, `${widthAt(20)} contro ${widthAt(50)}`);
 });
 
 test('gomma: colpisce il tratto vicino, ignora quello lontano e testo/immagini', () => {
@@ -232,4 +262,141 @@ test('goodnotes: ordine delle pagine, pagine e tratti eliminati, tratto, forma, 
   assert.ok(Math.abs(Math.max(...ys) - Math.min(...ys) - 2) < 0.1, 'spessore disegnato: 4 unità a metà scala = 2 punti');
   assert.deepEqual(toItem(pages[1].els[1], 1, 1, 'i').p.slice(0, 2), [40, 45]); // rettangolo 20 x 10 centrato in (50, 50)
   await assert.rejects(readGoodnotes(new Map()), /non è un quaderno/);
+});
+
+test('cartelle: elenco senza doppioni, comprese le vuote, con i condivisi in fondo', () => {
+  assert.deepEqual(folderNames(['Lavoro', '', SHARED, 'Lavoro'], ['Vuota', 'Lavoro', 'Casa']), ['Casa', 'Lavoro', 'Vuota', SHARED]);
+});
+
+test('cartelle: il nome è ripulito e non può essere vuoto, troppo lungo, riservato o doppio', () => {
+  assert.equal(checkFolderName('  Casa ', ['Lavoro']), 'Casa');
+  assert.equal(checkFolderName('lavoro', ['Lavoro'], 'Lavoro'), 'lavoro'); // rinomina: cambiano solo le maiuscole
+  assert.throws(() => checkFolderName('  ', []), /Scrivi un nome/);
+  assert.throws(() => checkFolderName('x'.repeat(MAX_NAME + 1), []), /al massimo/);
+  assert.throws(() => checkFolderName(SHARED.toUpperCase(), []), /riservato/);
+  assert.throws(() => checkFolderName('LAVORO', ['Lavoro']), /Esiste già/);
+});
+
+test('copia .grafitenote: andata e ritorno con file, identificativi nuovi e contenuti non fidati ripuliti', async () => {
+  const n = { id: 'N', title: 'Prova', folder: 'Casa', pdf: true, pdfPending: true, dirty: true, rev: 7, pages: ['P', 'Q'], files: [{ id: 'F', kind: 'audio', name: 'voce.m4a', mime: 'audio/mp4', size: 3 }, { id: 'G', kind: 'pdf', name: 'g.pdf' }] };
+  const img = src => ({ i: 'x', t: 'img', x: 0, y: 0, w: 1, h: 1, src });
+  const pages = [{ id: 'P', nb: 'N', bg: 'lines', pc: '"><img onerror=1>', w: 10, h: 20, items: [stroke([[1, 2]]), img('https://spia.example/a.png'), img('data:image/png;base64,AA')] }, { id: 'Q', nb: 'N', bg: 'pdf', pp: 0, pf: 'G', w: 5, h: 5, items: [] }];
+  const data = { '': 'origine', F: 'aud', G: 'secondo' };
+  const file = await packNotebook(n, pages, async k => new Blob([data[k]]));
+  let k = 0;
+  const out = await unpackNotebook(file, () => 'nuovo' + k++);
+  assert.equal(out.notebook.title, 'Prova');
+  assert.ok(!['N', 'P', 'Q', 'F', 'G'].some(x => JSON.stringify([out.notebook.id, out.notebook.pages, out.notebook.files.map(f => f.id)]).includes(`"${x}"`)));
+  assert.deepEqual(out.pages.map(p => p.id), out.notebook.pages);
+  assert.equal(out.pages[0].pc, '');
+  assert.deepEqual(out.pages[0].items.map(i => i.t), ['pen', 'img']);
+  assert.equal(await out.blobs.get(out.notebook.id).text(), 'origine');
+  assert.equal(await out.blobs.get(out.pages[1].pf).text(), 'secondo');
+  await assert.rejects(packNotebook(n, pages, async () => null), /non è su questo dispositivo/); // mai una copia incompleta
+  await assert.rejects(unpackNotebook(await zip([['a.txt', new Blob(['x'])]]), () => 'z'), /non è una copia/);
+});
+
+test('forme a mano: linea, rettangolo ed ellisse si raddrizzano, la scrittura no', () => {
+  const wobble = p => p.map((v, k) => (k % 3 === 2 ? v : v + Math.sin(k * 1.7) * 1.5));
+  const box = p => { const b = bbox({ t: 'shape', w: 0, p }); return [b[2] - b[0], b[3] - b[1]].map(Math.round); };
+  const line = recognizeShape(wobble(shapePoints('line', 0, 0, 100, 40)));
+  assert.ok(line.length < 100 && Math.abs(line[line.length - 3] - 100) < 3);
+  const rect = recognizeShape(wobble(shapePoints('rect', 10, 10, 110, 70)));
+  const onEdge = (p, k) => p[k] === Math.min(...p.filter((_, i) => i % 3 === 0)) || p[k] === Math.max(...p.filter((_, i) => i % 3 === 0));
+  assert.ok(rect.filter((_, k) => k % 3 === 0 && onEdge(rect, k)).length > 10, 'lati verticali dritti');
+  const ell = recognizeShape(wobble(shapePoints('ellipse', 10, 10, 110, 70)));
+  assert.equal(ell.length, 65 * 3);
+  assert.ok(Math.abs(box(ell)[0] - 100) < 5);
+  assert.equal(recognizeShape(shapePoints('ellipse', 0, 0, 8, 8)), null); // una "o"
+  assert.equal(recognizeShape(Array.from({ length: 60 }, (_, i) => [i * 2, 20 * Math.sin(i / 3), 0.5]).flat()), null); // onda
+  assert.equal(recognizeShape(shapePoints('line', 0, 0, 0, 80).concat(shapePoints('line', 0, 80, 60, 80))), null); // una "L"
+});
+
+test('righe dal server: contenuti ostili o malformati di un quaderno condiviso vengono ripuliti', () => {
+  const bad = '"><img src=x onerror=alert(1)>', img = src => ({ i: 'x', t: 'img', src });
+  const good = [stroke([[1, 2]]), { t: 'text', c: '#000000', v: 'ciao' }, img('data:image/png;base64,AA')];
+  const p = cleanPage({ id: 'P', bg: 'lines', pc: bad, items: [...good, null, 7, img('https://spia.example/a.png'), img('C:/segreto.png'), { t: 'text', c: '#000000', v: {} }, stroke([[1, 2]], { c: bad }), stroke([['a', 2]])] });
+  assert.equal(p.pc, '');
+  assert.deepEqual(p.items, good);
+  assert.deepEqual(cleanPage({ bg: 'blank', pc: '#fbf6e9', items: null }).items, []);
+  const n = cleanNotebook({ id: 'N', title: null, folder: 'Casa', pages: ['a-1', bad, 3.5, null], files: [{ id: bad, name: 'x' }, { id: 'f1', name: 5, size: 2 }, null] });
+  assert.deepEqual(n, { id: 'N', title: '', folder: 'Casa', pages: ['a-1'], files: [{ id: 'f1', name: '5', size: 2 }] });
+  assert.deepEqual(cleanNotebook({ pages: null, files: null }).pages, []);
+});
+
+// ---------- tratti, riempimento, tabelle e grafici ----------
+
+import { strokeSvg, fillAt, SHAPES } from '../js/ink.js';
+import { gridMarks, gridText, num, ticks, frame, tableHeight } from '../js/grid.js';
+
+const W = (t, s) => t.length * s * 0.5;
+const grid = (k, r, extra = {}) => ({ i: 'g', t: 'grid', k, r, hd: true, title: '', v: gridText({ title: '', r }), c: '#257de0', w: 0.7, s: 12, p: shapePoints('rect', 50, 50, 450, 300), ...extra });
+
+test('tratteggio: più pezzi, puntini compresi, e un tratto enorme non blocca il disegno', () => {
+  const s = stroke([[0, 0], [100, 0]]), pieces = d => strokeSvg({ ...s, d }).split('M').length - 1;
+  assert.ok(pieces('dash') > 5 && pieces('dot') > 15);
+  assert.ok(strokeSvg({ ...s, p: [5, 5, 0.5], d: 'dot' }));
+  assert.ok(strokeSvg({ ...s, w: 0, d: 'dot', p: [0, 0, 0.5, 1e9, 0, 0.5] }).length < 5e6);
+  for (const t of ['pencil', 'marker', 'brush']) assert.match(strokeSvg({ ...s, t }), /^M[\d.\- MLQZ]+Z$/);
+});
+
+test('forme del menu: tutte disegnabili, dentro il riquadro anche trascinando al contrario', () => {
+  for (const kind of Object.values(SHAPES).flatMap(Object.keys)) {
+    for (const [a, b, c, d] of [[100, 100, 200, 160], [200, 160, 100, 100]]) {
+      const p = shapePoints(kind, a, b, c, d);
+      assert.ok(p.every(Number.isFinite), kind);
+      assert.match(strokeSvg({ t: 'shape', w: 2, p }), /^M[\d.\- MLZ]+Z$/, kind);
+      if (kind === 'square' || kind === 'circle') continue; // lato = trascinamento più lungo
+      const o = bbox({ w: 0, p });
+      assert.ok(o[0] >= 90 && o[1] >= 90 && o[2] <= 210 && o[3] <= 170, `${kind} ${o}`);
+    }
+    assert.ok(!strokeSvg({ t: 'shape', w: 2, p: shapePoints(kind, 5, 5, 5, 5) }).includes('NaN'), kind);
+  }
+});
+
+test('riempimento: la forma più piccola sotto il dito, sotto la scrittura e sopra le forme piene più grandi', () => {
+  const box = (i, a, b, f) => ({ i, t: 'shape', c: '#000000', w: 1, p: shapePoints('rect', a, a, b, b), ...(f && { f }) });
+  const word = { ...stroke([[45, 45], [55, 50]]), i: 'w' }, items = [word, box('big', 0, 100), box('small', 40, 60)];
+  const one = fillAt(items, 50, 52, '#ff0000');
+  assert.deepEqual(one.map(it => it.i), ['small', 'w', 'big']);
+  const two = fillAt(one, 10, 10, '#00ff00');
+  assert.deepEqual(two.map(it => [it.i, it.f]), [['big', '#00ff00'], ['small', '#ff0000'], ['w', undefined]]);
+  assert.equal(fillAt(two, 10, 10, '#00ff00').find(it => it.i === 'big').f, undefined);
+  assert.equal(fillAt(items, 300, 300, '#ff0000'), null);
+  assert.equal(fillAt([{ ...box('l', 0, 100), p: shapePoints('line', 0, 0, 100, 100) }], 50, 50, '#ff0000'), null);
+});
+
+test('numeri scritti all\'italiana e tacche tonde', () => {
+  assert.deepEqual(['1.250,5', '1.250', '12 %', '€ 30', '-3', '0.125', '2.5', '', 'abc', '1e400'].map(num), [1250.5, 1250, 12, 30, -3, 0.125, 2.5, null, null, null]);
+  assert.deepEqual(ticks(0, 21), [0, 10, 20, 30]);
+  for (const [a, b] of [[-9, 7], [5, 5], [0, 1e-9], [1e14, 1e14 + 0.01], [-1e14, 1e14]]) assert.ok(ticks(a, b).length >= 2 && ticks(a, b).every(Number.isFinite));
+});
+
+test('tabelle e grafici: segni validi dentro la cornice, anche con celle vuote, testi lunghi e serie mancanti', () => {
+  const r = [['', 'Entrate', 'Uscite'], ['Parolalunghissimasenzaspazi'.repeat(4), '1.200', '-3'], ['Feb', '', '7'], ['', '', '']];
+  for (const it of [...['table', 'bar', 'line', 'pie'].map(k => grid(k, r, { title: 'Titolo' })), grid('table', [['']]), grid('bar', [['']]), grid('pie', [['a'], ['b']]), grid('line', [['', 'x'], ['a', '5']])]) {
+    const marks = gridMarks(it, W), [x0, , x1] = frame(it);
+    assert.ok(marks.length, it.k);
+    for (const m of marks) {
+      if (m.d) assert.match(m.d, /^M[\d.\- MLQZ]+Z$/);
+      else assert.ok(Number.isFinite(m.x + m.y) && m.x >= x0 - 1 && m.x + W(m.v, m.s) <= x1 + 1, `${it.k}: ${m.v} ${m.x}`);
+    }
+  }
+  assert.ok(tableHeight(r, 400, 12, W) > tableHeight(r.slice(2), 400, 12, W));
+  const big = transform(grid('table', r), 10, 0, 2, 50, 50);
+  assert.equal(big.s, 24);
+  assert.equal(hitStroke(big, 60, 50, 5), false);
+});
+
+test('tabelle dal server: quelle malformate vengono scartate', () => {
+  const ok = grid('table', [['a', 'b'], ['c', 'd']]);
+  const bad = [{ k: 'x' }, { r: [['a'], ['b', 'c']] }, { r: [[1]] }, { r: [] }, { s: 0 }, { title: null }, { c: '#abc' }, { p: [1, 2, 0.5] }].map(e => ({ ...ok, ...e }));
+  assert.deepEqual(cleanPage({ bg: 'blank', items: [ok, ...bad, stroke([[1, 2]], { f: 'url(x)' })] }).items, [ok]);
+});
+
+test('export: tabella, grafico, riempimento e tratti nuovi finiscono nel PDF', async () => {
+  const items = [grid('table', [['Città', '😀'], ['a', '1']]), grid('pie', [['', 'v'], ['a', '1'], ['b', '2']]), stroke([[0, 0], [50, 50]], { t: 'pencil' }), stroke([[0, 0], [50, 50]], { d: 'dot' }),
+    { i: 's', t: 'shape', c: '#000000', w: 2, f: '#ffcc00', p: shapePoints('star', 10, 10, 90, 90) }];
+  const { PDFDocument } = await import('../vendor/pdf-lib.esm.min.js');
+  assert.equal((await PDFDocument.load(await (await exportPdf([{ bg: 'blank', w: 595, h: 842, items }], () => null)).arrayBuffer())).getPageCount(), 1);
 });

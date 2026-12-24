@@ -2,6 +2,9 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
+<!-- Solo codice dell'app e solo i servizi usati: un quaderno condiviso non può eseguire altro né contattare altri siti.
+     capacitor://localhost è l'app iPad; dopo Graph, gli indirizzi da cui OneDrive scarica i file. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' capacitor://localhost; script-src 'self' capacitor://localhost 'wasm-unsafe-eval'; style-src 'self' capacitor://localhost 'unsafe-inline'; img-src 'self' capacitor://localhost data: blob:; media-src blob:; font-src 'self' capacitor://localhost data:; connect-src 'self' capacitor://localhost https://astcyhfgkmvpgmiikxsw.supabase.co wss://astcyhfgkmvpgmiikxsw.supabase.co https://login.microsoftonline.com https://graph.microsoft.com https://*.sharepoint.com https://*.1drv.com https://*.microsoftpersonalcontent.com https://oauth2.googleapis.com https://www.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>GrafiteNote</title>
 <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
@@ -21,37 +24,33 @@
 
 <section id="lib">
   <header class="bar">
-    <h1>GrafiteNote</h1>
+    <a id="btn-back" href="#" hidden><svg viewBox="0 0 20 20"><path d="M12.5 4l-6 6 6 6"/></svg>Quaderni</a>
+    <h1 id="lib-title">GrafiteNote</h1>
     <input id="search" type="search" placeholder="Cerca quaderni" aria-label="Cerca quaderni">
     <button id="btn-new" class="primary">Nuovo</button>
-    <button id="btn-import" title="PDF, immagini, Word, PowerPoint, quaderni o backup di GoodNotes">Importa</button>
+    <button id="btn-new-folder">Nuova cartella</button>
+    <button id="btn-import" title="PDF, immagini, Word, PowerPoint, quaderni o backup di GoodNotes, copie di GrafiteNote">Importa</button>
+    <button id="btn-settings">Impostazioni</button>
     <button id="btn-account"><span class="dot" data-s="off"></span><span id="acct-label">Accedi</span></button>
   </header>
-  <nav id="crumbs" aria-label="Percorso"></nav>
+  <ul id="invites" aria-label="Inviti"></ul>
+  <a id="resume" hidden></a>
   <div id="grid"></div>
 </section>
 
 <section id="editor" hidden>
   <header class="toolbar">
-    <a href="#" class="ic" aria-label="Torna ai quaderni"><svg viewBox="0 0 20 20"><path d="M12.5 4l-6 6 6 6"/></svg></a>
+    <a href="#" id="ed-back" class="ic" aria-label="Torna ai quaderni"><svg viewBox="0 0 20 20"><path d="M12.5 4l-6 6 6 6"/></svg></a>
     <span id="ed-title" class="title"></span>
     <div class="group" role="toolbar" aria-label="Strumenti">
-      <button class="ic" data-tool="pen" aria-label="Penna" title="Penna"><svg viewBox="0 0 20 20"><path d="M3 17l3.2-.8 9.3-9.3a1.6 1.6 0 00-2.4-2.4L3.8 13.8z"/></svg></button>
-      <button class="ic" data-tool="hl" aria-label="Evidenziatore" title="Evidenziatore"><svg viewBox="0 0 20 20"><path d="M3 17h6M6.5 13.5l7.5-7.5 3 3-7.5 7.5H6.5z"/></svg></button>
+      <button class="ic" id="ed-write" aria-label="Scrivi" title="Scrivi"></button>
       <button class="ic" data-tool="eraser" aria-label="Gomma" title="Gomma"><svg viewBox="0 0 20 20"><path d="M8 17h9M3.5 13l7.5-7.5 5 5-6.5 6.5H7.5z"/></svg></button>
+      <button class="ic" data-tool="fill" aria-label="Riempi una forma" title="Riempi una forma"><svg viewBox="0 0 20 20"><path d="M8.5 3.5l6.5 6.5-5.2 5.2a1.6 1.6 0 01-2.3 0L3.3 11a1.6 1.6 0 010-2.3L8.5 3.5zM8.5 3.5L7 2M3 10h12"/><path d="M17 12.5c.9 1.3 1.3 2.1 1.3 2.8a1.3 1.3 0 01-2.6 0c0-.7.4-1.5 1.3-2.8z" fill="currentColor"/></svg></button>
       <button class="ic" data-tool="lasso" aria-label="Lazo: seleziona, sposta, ridimensiona" title="Lazo"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="8" rx="7" ry="4.5" stroke-dasharray="2.2 2"/><path d="M6.5 12c-1.5 1.5-.5 4.5 2 4"/></svg></button>
       <button class="ic" data-tool="shape" aria-label="Forme" title="Forme"><svg viewBox="0 0 20 20"><rect x="2.5" y="2.5" width="8" height="8" rx="1"/><circle cx="13.5" cy="13.5" r="4"/></svg></button>
       <button class="ic" data-tool="text" aria-label="Testo" title="Testo"><svg viewBox="0 0 20 20"><path d="M4 5.5V3.5h12v2M10 3.5v13M7.5 16.5h5"/></svg></button>
-      <button class="ic" id="ed-img" aria-label="Inserisci immagine" title="Immagine"><svg viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="1.5"/><circle cx="7" cy="8" r="1.4"/><path d="M3 15l4-4 3 3 3-3 4 4"/></svg></button>
-      <button class="ic" id="ed-rec" aria-label="Registra audio" title="Registra audio" aria-pressed="false"><svg viewBox="0 0 20 20"><rect x="7.5" y="2.5" width="5" height="9" rx="2.5"/><path d="M4.5 9.5a5.5 5.5 0 0011 0M10 15v2.5"/></svg></button>
+      <button class="ic" id="ed-insert" aria-label="Inserisci tabella, grafico, immagine, registrazione o allegato" title="Inserisci"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2"/><path d="M10 6.7v6.6M6.7 10h6.6"/></svg></button>
       <button class="ic" id="ed-claude" aria-label="Assistente" title="Assistente"><svg viewBox="0 0 20 20"><path d="M10 2.5v4M10 13.5v4M2.5 10h4M13.5 10h4M4.7 4.7l2.8 2.8M12.5 12.5l2.8 2.8M15.3 4.7l-2.8 2.8M7.5 12.5l-2.8 2.8"/></svg></button>
-      <button class="ic" id="ed-files" aria-label="Allegati e registrazioni" title="Allegati e registrazioni"><svg viewBox="0 0 20 20"><path d="M15.5 9.5l-5.8 5.8a3.5 3.5 0 01-5-5l6.3-6.3a2.3 2.3 0 013.3 3.3l-6.2 6.2a1.2 1.2 0 01-1.7-1.7L12 6"/></svg></button>
-    </div>
-    <div class="group" id="ed-colors" aria-label="Colori"></div>
-    <div class="group">
-      <input id="ed-width" type="range" min="0.5" max="40" step="0.5" aria-label="Spessore">
-      <select id="ed-shape" aria-label="Forma"><option value="line">Linea</option><option value="arrow">Freccia</option><option value="rect">Rettangolo</option><option value="ellipse">Ellisse</option></select>
-      <select id="ed-textsize" aria-label="Dimensione testo"><option value="10">10</option><option value="12">12</option><option value="16">16</option><option value="20">20</option><option value="28">28</option><option value="40">40</option></select>
     </div>
     <div class="group">
       <button class="ic" id="ed-undo" aria-label="Annulla" title="Annulla (tocco con due dita)"><svg viewBox="0 0 20 20"><path d="M7 4L3 8l4 4M3 8h9a4.5 4.5 0 010 9H9"/></svg></button>
@@ -66,6 +65,26 @@
       <button class="ic" id="ed-panel-btn" aria-label="Pannello pagine" title="Pagine" aria-pressed="false"><svg viewBox="0 0 20 20"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="11" y="3" width="6" height="6" rx="1"/><rect x="3" y="11" width="6" height="6" rx="1"/><rect x="11" y="11" width="6" height="6" rx="1"/></svg></button>
       <button class="ic" id="ed-export" aria-label="Esporta o condividi PDF" title="Esporta PDF"><svg viewBox="0 0 20 20"><path d="M10 12.5V3M6.5 6.5L10 3l3.5 3.5M4 11v6h12v-6"/></svg></button>
       <span class="dot" data-s="off"></span>
+    </div>
+    <div id="ed-opts">
+      <div class="group" id="ed-pens" role="toolbar" aria-label="Tipo di penna">
+        <button class="ic" data-tool="pen" aria-label="Penna" title="Penna"><svg viewBox="0 0 20 20"><path d="M3 17l3.2-.8 9.3-9.3a1.6 1.6 0 00-2.4-2.4L3.8 13.8z"/></svg></button>
+        <button class="ic" data-tool="fountain" aria-label="Stilografica" title="Stilografica"><svg viewBox="0 0 20 20"><path d="M3 17l2.5-8.5L11 5l4 4-3.5 5.5zM3 17l5.5-5.5M11 5l2-2 4 4-2 2"/><circle cx="9.3" cy="10.7" r="1.1"/></svg></button>
+        <button class="ic" data-tool="pencil" aria-label="Matita" title="Matita"><svg viewBox="0 0 20 20"><path d="M3 17l1-4L13.5 3.5l3 3L7 16zM11.5 5.5l3 3M4 13l3 3"/></svg></button>
+        <button class="ic" data-tool="marker" aria-label="Pennarello" title="Pennarello"><svg viewBox="0 0 20 20"><path d="M6 17.5V10l1.5-2.5h5L14 10v7.5zM8.3 7.5V4.5l3.4-2v5M6 12.5h8"/></svg></button>
+        <button class="ic" data-tool="brush" aria-label="Pennello" title="Pennello"><svg viewBox="0 0 20 20"><path d="M17 3L9.5 10.5M8 9.5l2.5 2.5M9.8 12.2c.8 2.6-1.6 5-6.8 4.6 1.8-1 1.5-2 1.8-3.3.4-1.9 3.2-3.2 5-1.3z"/></svg></button>
+        <button class="ic" data-tool="hl" aria-label="Evidenziatore" title="Evidenziatore"><svg viewBox="0 0 20 20"><path d="M3 17h6M6.5 13.5l7.5-7.5 3 3-7.5 7.5H6.5z"/></svg></button>
+      </div>
+      <button id="ed-shape" class="pick" aria-haspopup="menu"></button>
+      <div class="group" id="ed-sizes" role="group" aria-label="Spessore">
+        <button class="ic" data-size="0" aria-label="Fine" title="Fine"><svg viewBox="0 0 20 20"><path d="M4 14L16 6" stroke-width="1.2"/></svg></button>
+        <button class="ic" data-size="1" aria-label="Medio" title="Medio"><svg viewBox="0 0 20 20"><path d="M4 14L16 6" stroke-width="3"/></svg></button>
+        <button class="ic" data-size="2" aria-label="Grosso" title="Grosso"><svg viewBox="0 0 20 20"><path d="M4.5 13.7l11-7.4" stroke-width="5.5"/></svg></button>
+        <input id="ed-width" type="range" min="0.5" max="40" step="0.5" aria-label="Spessore a piacere">
+      </div>
+      <button class="ic" id="ed-dash" aria-haspopup="menu" title="Tipo di tratto"></button>
+      <select id="ed-textsize" aria-label="Dimensione testo"><option value="10">10</option><option value="12">12</option><option value="16">16</option><option value="20">20</option><option value="28">28</option><option value="40">40</option></select>
+      <div class="group" id="ed-colors" aria-label="Colori"></div>
     </div>
   </header>
   <div class="ed-body">
@@ -95,6 +114,20 @@
   </form>
 </dialog>
 
+<dialog id="dlg-grid">
+  <form method="dialog">
+    <h2>Tabella o grafico</h2>
+    <fieldset class="seg" aria-label="Tipo"></fieldset>
+    <label class="field" id="grid-title">Titolo <input name="title" maxlength="80"></label>
+    <div id="grid-cells"></div>
+    <p id="grid-help"></p>
+    <div class="actions" id="grid-size"><button type="button" data-g="+r">+ Riga</button><button type="button" data-g="-r">− Riga</button><button type="button" data-g="+c">+ Colonna</button><button type="button" data-g="-c">− Colonna</button></div>
+    <label class="holes" id="grid-hd"><input type="checkbox" name="hd"> Prima riga come intestazione</label>
+    <p id="grid-error" role="alert"></p>
+    <div class="actions"><button type="button" id="grid-cancel">Annulla</button><button type="button" id="grid-ok" class="primary">Inserisci</button></div>
+  </form>
+</dialog>
+
 <dialog id="dlg-claude">
   <form method="dialog">
     <h2>Assistente</h2>
@@ -103,13 +136,34 @@
   </form>
 </dialog>
 
+<dialog id="dlg-ai">
+  <form method="dialog" id="ai-form">
+    <h2>Chiedi all'AI</h2>
+    <fieldset class="seg" aria-label="AI preferita">
+      <label><input type="radio" name="ai" value="claude">Claude</label><label><input type="radio" name="ai" value="chatgpt">ChatGPT</label><label><input type="radio" name="ai" value="gemini">Gemini</label>
+    </fieldset>
+    <label class="field">Cosa mandare <select name="what"><option value="page">Questa pagina</option><option value="all">Tutto il quaderno</option></select></label>
+    <label class="field">Richiesta <select name="preset">
+      <option value="Riassumi questi appunti in italiano con punti elenco brevi. Tieni nomi, date e numeri.">Riassunto</option>
+      <option value="Trascrivi in testo la scrittura a mano di questi appunti, senza aggiungere altro.">Trascrizione</option>
+      <option value="Estrai da questi appunti le cose da fare, con chi e scadenza se ci sono.">Cose da fare</option>
+      <option value="Fammi dieci domande di ripasso su questi appunti, con le risposte in fondo.">Domande di ripasso</option>
+      <option value="">Scrivo io…</option>
+    </select></label>
+    <textarea name="ask" rows="3" aria-label="Testo della richiesta">Riassumi questi appunti in italiano con punti elenco brevi. Tieni nomi, date e numeri.</textarea>
+    <p id="ai-status" aria-live="polite"></p>
+    <div class="actions"><button value="close">Chiudi</button><a id="ai-open" class="btn" target="_blank" rel="noopener" hidden></a><button type="button" id="ai-go" class="primary">Prepara</button></div>
+  </form>
+</dialog>
+
 <dialog id="dlg-account">
   <form method="dialog" id="acct-form">
     <h2>Sincronizzazione</h2>
-    <p id="acct-status"></p>
+    <p id="acct-status" aria-live="polite"></p>
     <div id="acct-login">
       <label class="field">Email <input type="email" name="email" autocomplete="username"></label>
       <label class="field">Password <input type="password" name="password" autocomplete="current-password" minlength="6"></label>
+      <button value="forgot" formnovalidate>Password dimenticata?</button>
     </div>
     <div class="actions">
       <button value="cancel" formnovalidate>Chiudi</button>
@@ -118,6 +172,42 @@
       <button id="acct-in" value="in" class="primary">Accedi</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="dlg-settings">
+  <h2>Impostazioni</h2>
+  <h3>Account e sincronizzazione</h3>
+  <ul class="rows">
+    <li><span class="f-name"><b id="set-acct"></b><small id="set-status" aria-live="polite"></small></span><button id="set-acct-btn"></button></li>
+    <li><label class="f-name" for="set-sync">Sincronizza i quaderni<small>Li ritrovi su iPad, Mac e PC con lo stesso account.</small></label><input type="checkbox" id="set-sync"></li>
+    <li><label class="f-name" for="set-files">Sincronizza i file<small>PDF, registrazioni e allegati. Se spento, quelli nuovi restano solo su questo dispositivo.</small></label><input type="checkbox" id="set-files"></li>
+    <li><span class="f-name">Da caricare<small id="set-pending"></small></span><button id="set-now">Sincronizza ora</button></li>
+  </ul>
+  <h3>Archivio esterno</h3>
+  <ul class="rows">
+    <li><span class="f-name">Seconda copia dei quaderni<small id="set-drive"></small></span><button id="set-drive-btn">Scegli</button></li>
+  </ul>
+  <h3>Spazio</h3>
+  <ul class="rows">
+    <li><span class="f-name">Su questo dispositivo<small id="set-local"></small></span></li>
+    <li><span class="f-name">Nel cloud<small id="set-cloud"></small></span></li>
+  </ul>
+  <h3>Informazioni</h3>
+  <ul class="rows">
+    <li><span class="f-name">Versione<small id="set-version"></small></span><button id="set-update" hidden>Cerca aggiornamenti</button></li>
+    <li><span class="f-name">Dove stanno le note<small>Sempre sul dispositivo. Se il cloud è acceso, anche sui server Supabase in Irlanda. Se colleghi l'archivio, anche nel tuo drive.</small></span></li>
+    <li><span class="f-name">Guida<small>Funzioni e istruzioni</small></span><a href="https://github.com/fpetrali-code/quaderno#readme" target="_blank" rel="noopener">Apri</a></li>
+    <li><span class="f-name">Assistenza<small>Copia versione, stato ed errori, senza email né note</small></span><button id="set-copy">Copia</button></li>
+  </ul>
+  <div class="actions"><button id="set-close" class="primary">Chiudi</button></div>
+</dialog>
+
+<dialog id="dlg-drive">
+  <h2>Archivio esterno</h2>
+  <p id="drive-status" aria-live="polite"></p>
+  <div id="drive-connect" class="actions"></div>
+  <ul id="drive-list"></ul>
+  <div class="actions"><button id="drive-off">Scollega</button><button id="drive-close">Chiudi</button><button id="drive-save" class="primary">Salva tutto ora</button></div>
 </dialog>
 
 <dialog id="dlg-share">
@@ -130,7 +220,7 @@
   <h2>Allegati e registrazioni</h2>
   <ul id="files-list"></ul>
   <label id="files-lang-row" hidden>Lingua della trascrizione <select id="files-lang"></select></label>
-  <div class="actions"><button id="files-add">Allega file</button><button id="files-rec">Registra audio</button><button class="primary" onclick="this.closest('dialog').close()">Chiudi</button></div>
+  <div class="actions"><button id="files-add">Allega file</button><button id="files-rec">Registra audio</button><button class="primary" id="files-close">Chiudi</button></div>
 </dialog>
 
 <dialog id="dlg-sharenb">
@@ -143,6 +233,7 @@
   </form>
 </dialog>
 
+<div id="note-player" hidden><audio controls></audio><button aria-label="Chiudi l'audio">Chiudi</button></div>
 <div id="rec-bar" hidden role="status"><span class="rec-dot"></span>Registrazione <span id="rec-time">0:00</span><button id="rec-stop">Stop</button></div>
 
 <input type="file" id="file-import" multiple hidden>

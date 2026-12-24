@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import Capacitor
+import AuthenticationServices
 import Speech
 import AVFoundation
 import Vision
@@ -61,10 +62,14 @@ public class QuadernoPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "QuadernoPlugin"
     public let jsName = "Quaderno"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "appInfo", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "startRecording", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopRecording", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "discardRecording", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "webAuth", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "handoff", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "takeHandoff", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "speechLocales", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "transcribe", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "aiStatus", returnType: CAPPluginReturnPromise),
@@ -72,6 +77,12 @@ public class QuadernoPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "ask", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "translate", returnType: CAPPluginReturnPromise)
     ]
+
+    // Versione e build, per le Impostazioni.
+    @objc func appInfo(_ call: CAPPluginCall) {
+        let info = Bundle.main.infoDictionary
+        call.resolve(["version": info?["CFBundleShortVersionString"] as? String ?? "?", "build": info?["CFBundleVersion"] as? String ?? "?"])
+    }
 
     @objc func share(_ call: CAPPluginCall) {
         guard let base64 = call.getString("data"), let data = Data(base64Encoded: base64) else {
@@ -151,6 +162,64 @@ public class QuadernoPlugin: CAPPlugin, CAPBridgedPlugin {
     // Spegne l'indicatore del microfono e ridà l'audio alle altre app; se fallisce la registrazione resta valida.
     private func releaseMicrophone() {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    // Handoff: annuncia il quaderno aperto. Sul Mac si apre con l'app se è installata, altrimenti nel browser (webpageURL).
+    static let activityType = "it.golduck.grafitenote.nota"
+    private static weak var shared: QuadernoPlugin?
+    private static var received: String?
+    private var activity: NSUserActivity?
+
+    override public func load() { QuadernoPlugin.shared = self }
+
+    @objc func handoff(_ call: CAPPluginCall) {
+        let url = URL(string: call.getString("url") ?? ""), title = call.getString("title")
+        DispatchQueue.main.async { [weak self] in
+            self?.activity?.invalidate()
+            self?.activity = nil
+            if let url = url {
+                let a = NSUserActivity(activityType: QuadernoPlugin.activityType)
+                a.title = title
+                a.webpageURL = url
+                a.isEligibleForHandoff = true
+                a.becomeCurrent()
+                self?.activity = a
+            }
+            call.resolve()
+        }
+    }
+
+    // Quaderno in arrivo da un altro dispositivo: la pagina lo ritira quando è pronta, anche ad app appena aperta.
+    static func receive(_ activity: NSUserActivity) {
+        received = activity.webpageURL?.absoluteString
+        shared?.bridge?.triggerWindowJSEvent(eventName: "handoff", data: "{}")
+    }
+
+    @objc func takeHandoff(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            call.resolve(QuadernoPlugin.received.map { ["url": $0] } ?? [:])
+            QuadernoPlugin.received = nil
+        }
+    }
+
+    private var authSession: ASWebAuthenticationSession?
+
+    // Accesso a Google e Microsoft nella finestra di sistema: dentro la pagina dell'app Google lo rifiuta.
+    @objc func webAuth(_ call: CAPPluginCall) {
+        guard let url = URL(string: call.getString("url") ?? ""), let scheme = call.getString("scheme") else {
+            return call.reject("indirizzo di accesso mancante")
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return call.reject("app non pronta") }
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { back, error in
+                if let back = back { call.resolve(["url": back.absoluteString]) }
+                else if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin { call.reject("accesso annullato") }
+                else { call.reject(error?.localizedDescription ?? "accesso non riuscito", nil, error) }
+            }
+            session.presentationContextProvider = self
+            self.authSession = session
+            if !session.start() { call.reject("la finestra di accesso non si apre") }
+        }
     }
 
     // Lingue del riconoscimento vocale di iPadOS, con il nome in italiano; offline = trascrive senza internet.
@@ -298,5 +367,11 @@ struct Traduttore: View {
             do { fine(try await session.translate(testo).targetText, nil) }
             catch { fine(nil, error) }
         }
+    }
+}
+
+extension QuadernoPlugin: ASWebAuthenticationPresentationContextProviding {
+    public func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        bridge?.viewController?.view.window ?? ASPresentationAnchor()
     }
 }
