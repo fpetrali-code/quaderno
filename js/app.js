@@ -601,21 +601,41 @@ async function refreshAcct(msg = '') {
   $('#acct-label').textContent = u ? 'Sync' : 'Accedi';
 }
 
+const AUTH_ERRORS = {
+  invalid_credentials: 'Email o password sbagliata. Se non la ricordi, tocca "Password dimenticata?".',
+  email_not_confirmed: 'Prima conferma l\'email: apri il link che hai ricevuto.',
+  signup_disabled: 'Le iscrizioni sono chiuse: chiedi a chi gestisce GrafiteNote.',
+  email_address_not_authorized: 'Non riesco a mandare email a questo indirizzo: chiedi a chi gestisce GrafiteNote.',
+  over_email_send_rate_limit: 'Troppe email in poco tempo: riprova tra un\'ora.',
+};
+
 $('#btn-account').onclick = () => { refreshAcct(); $('#dlg-account').showModal(); };
+// Invio accede: da solo attiverebbe il primo pulsante del modulo.
+$('#acct-login').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); $('#acct-in').click(); }
+});
 $('#acct-form').addEventListener('submit', async e => {
   const v = e.submitter?.value;
   if (v === 'cancel') return;
   e.preventDefault();
+  if (v === 'forgot' && !(e.target.email.value.trim() && e.target.email.checkValidity())) {
+    e.target.email.focus();
+    return refreshAcct('Scrivi la tua email, poi tocca di nuovo "Password dimenticata?".');
+  }
   const fd = new FormData(e.target), email = String(fd.get('email')).trim(), pw = String(fd.get('password'));
   try {
     if (v === 'in') await sync.signIn(email, pw);
     if (v === 'up' && !(await sync.signUp(email, pw))) return refreshAcct('Ti è arrivata una mail di conferma: apri il link, poi torna qui e premi Accedi.');
+    if (v === 'forgot') {
+      await sync.forgotPassword(email);
+      return refreshAcct('Se questa email è registrata, tra poco arriva un link per scegliere una nuova password. Controlla anche la posta indesiderata.');
+    }
     if (v === 'out') await sync.signOut();
     await refreshAcct();
     refreshInvites();
     if (v !== 'out') $('#dlg-account').close();
   } catch (err) {
-    refreshAcct(err.message);
+    refreshAcct(AUTH_ERRORS[err.code] || err.message);
   }
 });
 
@@ -627,6 +647,8 @@ setInterval(() => document.visibilityState === 'visible' && sync.schedule(0), 15
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync.schedule(0); if ($('#editor').hidden) { refreshResume(); refreshInvites(); } } });
 addEventListener('online', () => sync.schedule(0));
 addEventListener('hashchange', route);
+// Il recupero avviato dal pannello di Supabase torna sulla pagina principale.
+if (/[#&]type=recovery(&|$)/.test(location.hash)) location.replace('reset.html' + location.hash);
 route();
 refreshAcct();
 sync.schedule(0);

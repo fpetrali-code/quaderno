@@ -39,14 +39,20 @@ export async function signIn(email, password) {
   schedule(0);
 }
 
+// Senza un indirizzo di ritorno Supabase usa il Referer, che il browser riduce al solo dominio (404 su GitHub Pages).
+// Nell'app iOS l'indirizzo è capacitor://localhost: il link deve portare al sito.
+const siteUrl = () => (location.protocol.startsWith('http') ? new URL('.', location.href).href : 'https://fpetrali-code.github.io/quaderno/');
+
 export async function signUp(email, password) {
-  // Senza emailRedirectTo Supabase usa il Referer, che il browser riduce al solo dominio (404 su GitHub Pages).
-  // nell'app iOS l'indirizzo è capacitor://localhost: il link deve portare al sito
-  const emailRedirectTo = location.protocol.startsWith('http') ? new URL('.', location.href).href : 'https://fpetrali-code.github.io/quaderno/';
-  const { data, error } = await client().auth.signUp({ email, password, options: { emailRedirectTo } });
+  const { data, error } = await client().auth.signUp({ email, password, options: { emailRedirectTo: siteUrl() } });
   if (error) throw error;
   if (data.session) { await db.put('meta', '', 'lastPull'); schedule(0); }
   return !!data.session; // false = serve conferma via email
+}
+
+export async function forgotPassword(email) {
+  const { error } = await client().auth.resetPasswordForEmail(email, { redirectTo: siteUrl() + 'reset.html' });
+  if (error) throw error;
 }
 
 export async function signOut() {

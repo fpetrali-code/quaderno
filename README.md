@@ -58,6 +58,7 @@ Costi: zero. Il codice gira su un hosting statico gratuito (GitHub Pages o Cloud
    La chiave anon è fatta per stare nel codice pubblico: i dati sono protetti dalle regole dello schema (ognuno vede solo i propri). Non usare mai la chiave `service_role`.
 
 5. In **Authentication > Sign In / Providers > Email** lascia attivo "Confirm email" (senza, chiunque potrebbe registrarsi con l'email di un altro e ricevere i quaderni destinati a lui). Quando chi ti serve si è registrato, spegni "Allow new users to sign up". Imposta in **Authentication > URL Configuration** come Site URL l'indirizzo dell'app (punto 2).
+   Il recupero della password ("Password dimenticata?") usa la posta gratuita di Supabase: 2 email all'ora, garantite solo per i membri dell'organizzazione Supabase, e testo in inglese non modificabile. Se a qualcuno non arrivano, configura un tuo server in **Authentication > Emails > SMTP Settings**.
 
 ### 2. Pubblica l'app (GitHub Pages)
 

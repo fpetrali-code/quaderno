@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://astcyhfgkmvpgmiikxsw.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'">
+<title>Nuova password - GrafiteNote</title>
+<link rel="stylesheet" href="style.css">
+<style>main { max-width: 420px; margin: 12vh auto 0; padding: 24px; } h1 { font-size: 22px; } a { color: var(--accent); }</style>
+</head>
+<body>
+<main>
+  <h1>Nuova password</h1>
+  <p id="msg" aria-live="polite">Controllo il link…</p>
+  <form id="form" hidden>
+    <input type="email" name="email" autocomplete="username" hidden>
+    <label class="field">Nuova password <input type="password" name="pw" autocomplete="new-password" minlength="6" required></label>
+    <label class="field">Ripeti la password <input type="password" name="pw2" autocomplete="new-password" minlength="6" required></label>
+    <div class="actions"><button class="primary">Salva</button></div>
+  </form>
+  <p><a href="./">Apri GrafiteNote</a></p>
+</main>
+<script src="vendor/supabase.js"></script>
+<script type="module" src="js/reset.js"></script>
+</body>
+</html>
