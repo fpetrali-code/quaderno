@@ -1,6 +1,6 @@
 // Service worker: tiene in cache l'app per usarla offline. Risponde dalla cache e intanto
 // aggiorna la copia dalla rete, quindi una nuova versione si vede alla riapertura successiva.
-const CACHE = 'quaderno-v18';
+const CACHE = 'quaderno-v19';
 const SHELL = [
   './', 'index.html', 'style.css', 'config.js', 'manifest.webmanifest',
   'js/app.js', 'js/editor.js', 'js/ink.js', 'js/grid.js', 'js/griddlg.js', 'js/db.js', 'js/sync.js', 'js/pdfdoc.js', 'js/ui.js', 'js/importers.js', 'js/goodnotes.js', 'js/folders.js', 'js/archive.js', 'js/drive.js', 'js/backup.js',
