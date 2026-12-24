@@ -108,6 +108,20 @@ export function afterPush(cur, pushedRev, row) {
 export function takeRemote(cur, row) {
   return !cur || (!cur.dirty && cur.updated_at !== row.updated_at);
 }
+// Righe da inviare adesso. Una riga rifiutata aspetta il suo turno, a meno che nel frattempo sia stata modificata.
+// rejected: Map id -> { rev, until }
+export function readyToSend(rows, rejected, now) {
+  return rows.filter(r => {
+    if (!r.dirty) return false;
+    const refusal = rejected.get(r.id);
+    return !refusal || refusal.rev !== (r.rev || 0) || now >= refusal.until;
+  });
+}
+// Il server rifiuta le pagine di un quaderno che non ha mai ricevuto: inviarle prima spreca solo rete.
+export function pagesWithNotebook(pages, notebooks) {
+  const missing = new Set(notebooks.filter(n => n.dirty && !n.updated_at).map(n => n.id));
+  return pages.filter(p => !missing.has(p.nb));
+}
 const strip = ({ dirty, rev, pdfPending, updated_at, owner, ...r }) => r;
 const MAX_FILE = 50 * 1024 * 1024; // limite per file del piano gratuito Supabase
 
@@ -156,7 +170,7 @@ async function upload(c, path, blob, name) {
 
 // Un file rifiutato (es. spazio cloud finito) non deve fermare quaderni e pagine: resta in coda e si riprova
 // più tardi. L'attesa evita di rispedire centinaia di MB a ogni giro di sync, cioè ogni 15 secondi.
-const RETRY_FILES_MS = 10 * 60 * 1000;
+const RETRY_REFUSED_MS = 10 * 60 * 1000;
 let filesBlockedUntil = 0, fileError = '';
 
 async function pushFiles(c, u) {
@@ -168,7 +182,7 @@ async function pushFiles(c, u) {
   } catch (e) {
     console.error(e);
     fileError = e.message || String(e);
-    filesBlockedUntil = Date.now() + RETRY_FILES_MS;
+    filesBlockedUntil = Date.now() + RETRY_REFUSED_MS;
   }
 }
 
@@ -186,13 +200,15 @@ async function uploadQueued(c, u) {
   }
 }
 
-// Una riga rifiutata (regole, spazio finito) resta in coda e non ferma le altre.
+// Una riga rifiutata (regole, spazio finito) resta in coda, non ferma le altre e si riprova più tardi:
+// ogni pagina può pesare diversi MB e il giro riparte ogni 15 secondi.
+const rejectedRows = new Map();
 let rowError = '';
 async function pushRows(c) {
   let sent = false;
-  rowError = '';
   for (const store of ['notebooks', 'pages']) {
-    const dirty = (await db.all(store)).filter(r => r.dirty);
+    const all = await db.all(store), rows = store === 'pages' ? pagesWithNotebook(all, await db.all('notebooks')) : all;
+    const dirty = readyToSend(rows, rejectedRows, Date.now());
     const chunks = [];
     for (let i = 0; i < dirty.length; i += 20) chunks.push(dirty.slice(i, i + 20));
     while (chunks.length) {
@@ -200,12 +216,21 @@ async function pushRows(c) {
       const { data, error } = await c.from(store).upsert(chunk.map(strip)).select('id,updated_at');
       if (error && !error.code) throw error; // rete assente
       if (error && chunk.length > 1) { chunks.unshift(...chunk.map(r => [r])); continue; }
-      if (error) { console.error(error); rowError = error.message; continue; }
+      if (error) {
+        console.error(error);
+        rowError = error.message;
+        rejectedRows.set(chunk[0].id, { rev: chunk[0].rev || 0, until: Date.now() + RETRY_REFUSED_MS });
+        continue;
+      }
       const rev = new Map(chunk.map(r => [r.id, r.rev || 0]));
-      for (const row of data) await db.update(store, row.id, cur => afterPush(cur, rev.get(row.id), row));
+      for (const row of data) {
+        rejectedRows.delete(row.id);
+        await db.update(store, row.id, cur => afterPush(cur, rev.get(row.id), row));
+      }
       sent = true;
     }
   }
+  if (!rejectedRows.size) rowError = '';
   return sent;
 }
 
@@ -244,7 +269,11 @@ async function purgeUnshared(c, u) {
 }
 
 export async function purgeLocal(n) {
-  for (const p of await db.pagesOf(n.id)) await db.del('pages', p.id);
+  rejectedRows.delete(n.id);
+  for (const p of await db.pagesOf(n.id)) {
+    rejectedRows.delete(p.id);
+    await db.del('pages', p.id);
+  }
   for (const f of n.files || []) await db.del('files', f.id);
   await db.del('files', n.id);
   await db.del('notebooks', n.id);
@@ -267,7 +296,7 @@ async function download(path, key) {
 export const fetchPdf = n => download(u => `${n.owner || u.id}/${n.id}.pdf`, n.id);
 export const fetchFile = (n, fid) => download(u => `${n.owner || u.id}/${n.id}/${fid}`, fid);
 
-export async function syncNow() { clearTimeout(timer); filesBlockedUntil = 0; await run(); }
+export async function syncNow() { clearTimeout(timer); filesBlockedUntil = 0; rejectedRows.clear(); await run(); }
 
 // Cosa manca ancora nel cloud.
 export async function pending() {
