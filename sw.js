@@ -3,7 +3,7 @@
 const CACHE = 'quaderno-v18';
 const SHELL = [
   './', 'index.html', 'style.css', 'config.js', 'manifest.webmanifest',
-  'js/app.js', 'js/editor.js', 'js/ink.js', 'js/grid.js', 'js/griddlg.js', 'js/db.js', 'js/sync.js', 'js/pdfdoc.js', 'js/ui.js', 'js/importers.js', 'js/goodnotes.js', 'js/folders.js', 'js/archive.js', 'js/drive.js', 'js/backup.js',
+  'js/app.js', 'js/editor.js', 'js/ink.js', 'js/grid.js', 'js/griddlg.js', 'js/db.js', 'js/sync.js', 'js/pdfdoc.js', 'js/ui.js', 'js/importers.js', 'js/goodnotes.js', 'js/folders.js', 'js/archive.js', 'js/drive.js', 'js/backup.js', 'js/icloud.js',
   'vendor/supabase.js', 'vendor/perfect-freehand.mjs', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/pdf-lib.esm.min.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];

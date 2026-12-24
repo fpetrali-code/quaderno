@@ -1,13 +1,19 @@
-// Backup: una cartella nel Google Drive o nel OneDrive dell'utente, con il PDF e la copia modificabile
+// Backup: una cartella nell'iCloud, nel Google Drive o nel OneDrive dell'utente, con il PDF e la copia modificabile
 // di ogni quaderno. I permessi richiesti valgono solo per i file creati da GrafiteNote, non per il resto del drive.
 // L'app non ha segreti: sul sito accesso con PKCE (Microsoft) o token breve (Google), nell'app iPad PKCE per entrambi.
 import { CONFIG } from '../config.js';
 import * as db from './db.js';
 import { isNative, safeName } from './ui.js';
 import { notYetSaved } from './backup.js';
+import { icloud, check as checkIcloud } from './icloud.js';
 
 const SITE = () => new URL('oauth.html', document.baseURI).href;
 const APPS = {
+  icloud: {
+    label: 'iCloud',
+    about: 'Nell\'iCloud Drive di questo dispositivo, senza un altro accesso.',
+    device: true, // l'account è quello del dispositivo: niente OAuth
+  },
   google: {
     label: 'Google Drive',
     about: 'Nel tuo account Google.',
@@ -30,7 +36,8 @@ const APPS = {
   },
 };
 
-export const available = () => Object.keys(APPS).filter(k => APPS[k].clientId()).map(k => ({ kind: k, label: APPS[k].label, about: APPS[k].about }));
+export const opensWindow = kind => !APPS[kind].device;
+export const available = () => Object.keys(APPS).filter(k => (APPS[k].device ? isNative : APPS[k].clientId())).map(k => ({ kind: k, label: APPS[k].label, about: APPS[k].about }));
 
 const load = () => db.get('meta', 'drive');
 const store = d => db.put('meta', d, 'drive');
@@ -59,7 +66,12 @@ function popupAnswer(popup, url, state) {
 }
 
 export async function connect(kind) {
-  const app = APPS[kind], clientId = app.clientId(), redirect = app.redirect(clientId);
+  const app = APPS[kind];
+  if (app.device) {
+    await checkIcloud();
+    return attach(kind, {});
+  }
+  const clientId = app.clientId(), redirect = app.redirect(clientId);
   const popup = isNative ? null : window.open('', 'grafitenote-oauth', 'width=520,height=700'); // subito, finché vale il tocco
   if (!isNative && !popup) throw new Error('il browser ha bloccato la finestra di accesso, consentila e riprova');
   const state = random(), verifier = random();
@@ -76,8 +88,12 @@ export async function connect(kind) {
     ? await tokenRequest(app, { client_id: clientId, grant_type: 'authorization_code', code: r.get('code'), redirect_uri: redirect, code_verifier: verifier })
     : Object.fromEntries(r);
   if (!t.access_token) throw new Error('accesso non riuscito');
+  await attach(kind, tokens(t));
+}
+
+async function attach(kind, credentials) {
   const old = await load(), same = old?.kind === kind; // ricollegarsi non deve far rispedire tutto
-  await store({ kind, ...tokens(t), saved: same ? old.saved : {}, pending: old?.pending || [], last: same ? old.last : null });
+  await store({ kind, ...credentials, saved: same ? old.saved : {}, pending: old?.pending || [], last: same ? old.last : null });
 }
 
 export const disconnect = () => db.del('meta', 'drive');
@@ -129,6 +145,7 @@ const googleFolder = async () => {
 const M = 'https://graph.microsoft.com/v1.0/me/drive';
 
 const SERVICES = {
+  icloud,
   google: {
     async list() {
       const parent = await googleFolder(), out = [];
