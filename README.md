@@ -105,7 +105,7 @@ Per far leggere e scrivere i quaderni direttamente all'AI, dal computer, c'è il
 
 ## Backup (Google Drive, OneDrive)
 
-Da Impostazioni, "Backup" collega l'account e salva tutti i quaderni; poi li aggiorna quando torni alla libreria. Non serve l'account GrafiteNote, che riguarda solo la sincronizzazione. Si usa un servizio alla volta. "Apri copia" ne riapre uno come quaderno nuovo. La sincronizzazione tra dispositivi resta su Supabase: il backup è una seconda copia, non viene riletto da solo. L'app vede solo i file che ha creato lei e non cancella mai niente dal drive. iCloud non permette l'accesso con account alle app di altri: su iPad si usa da "Importa" ed "Esporta", scegliendo iCloud Drive in File.
+Da Impostazioni, "Backup" collega l'account e salva tutti i quaderni; poi li aggiorna quando torni alla libreria. Non serve l'account GrafiteNote, che riguarda solo la sincronizzazione. Si usa un servizio alla volta. "Apri copia" ne riapre uno come quaderno nuovo, "Ripristina tutto" riporta tutti quelli che mancano, senza toccare quelli già presenti né far tornare quelli eliminati. La sincronizzazione tra dispositivi resta su Supabase: il backup è una seconda copia, non viene riletto da solo. L'app vede solo i file che ha creato lei e non cancella mai niente dal drive. iCloud non permette l'accesso con account alle app di altri: su iPad si usa da "Importa" ed "Esporta", scegliendo iCloud Drive in File.
 
 Il pulsante compare quando in `config.js` ci sono gli ID delle app registrate (gratis, sono pubblici e non segreti; **non** inserire mai un "client secret"):
 

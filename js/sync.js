@@ -277,6 +277,17 @@ export async function pending() {
     files: nbs.filter(n => n.pdfPending && !n.deleted).length + keys.filter(k => String(k).startsWith('up:')).length,
   };
 }
+// Quaderni già nel cloud, anche eliminati: [{ id, deleted }]. Vuoto se non hai fatto l'accesso.
+export async function cloudNotebooks() {
+  const PAGE = 1000, out = []; // il massimo di righe che Supabase restituisce per richiesta
+  if (!await user()) return out;
+  for (;;) {
+    const { data, error } = await client().from('notebooks').select('id,deleted').order('id').range(out.length, out.length + PAGE - 1);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < PAGE) return out;
+  }
+}
 // Spazio usato nel cloud: { notes_mb, notes_max, files_mb, files_max }.
 export async function usage() {
   if (!navigator.onLine || !await user()) return null;

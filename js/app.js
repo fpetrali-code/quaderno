@@ -9,7 +9,7 @@ import { readGoodnotes, toItem } from './goodnotes.js';
 import { $, esc, menu, toast, paperPicker, deliverFile, safeName, isNative } from './ui.js';
 import { describe, packNotebook, unpackNotebook } from './archive.js';
 import * as drive from './drive.js';
-import { backupSummary } from './backup.js';
+import { backupSummary, planRestore, copyKey } from './backup.js';
 import { SHARED, folderNames, checkFolderName } from './folders.js';
 
 let folder = '', me = null; // me = id dell'utente collegato
@@ -543,11 +543,13 @@ async function refreshDrive(msg = '') {
   $('#drive-connect').innerHTML = drive.available().filter(a => !on && (!s || a.kind === s.kind))
     .map(a => `<button type="button" class="primary" data-kind="${a.kind}">${s ? 'Ricollega' : 'Collega'} ${a.label}</button>`).join('');
   $('#drive-save').hidden = !on;
+  $('#drive-restore').hidden = true;
   $('#drive-off').hidden = !s;
   $('#drive-list').innerHTML = '';
   if (!on) return;
   try {
     driveFiles = await drive.list();
+    $('#drive-restore').hidden = !driveFiles.length;
     $('#drive-list').innerHTML = driveFiles.map((f, i) => `<li><span class="f-name"><b>${esc(f.name.replace(/ \[[0-9a-f]{8}\]\.grafitenote$/, ''))}</b><small>${new Date(f.date).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}</small></span><button type="button" data-i="${i}">Apri copia</button></li>`).join('')
       || '<li class="empty">Ancora vuoto. Tocca "Salva tutto ora" per la prima copia.</li>';
   } catch (err) { $('#drive-status').textContent = `${s.label}: ${err.message}`; }
@@ -581,6 +583,55 @@ $('#drive-save').onclick = async () => {
     await refreshDrive([saved === 1 ? '1 quaderno salvato.' : saved ? `${saved} quaderni salvati.` : errors.length ? '' : 'Era già tutto aggiornato.', ...errors].filter(Boolean).join(' '));
   } catch (err) { refreshDrive('Salvataggio non riuscito: ' + err.message); }
 };
+// Domanda prima di ripristinare: dice anche che cosa resta fuori e perché.
+function restoreQuestion({ todo, present, deleted }) {
+  return [
+    `Ripristinare ${count(todo.length, 'quaderno', 'quaderni')} su questo dispositivo?`,
+    present.length && `${count(present.length, 'quaderno c\'è già e non viene toccato', 'quaderni ci sono già e non vengono toccati')}.`,
+    deleted.length && `${count(deleted.length, 'quaderno che avevi eliminato resta fuori: se lo rivuoi usa', 'quaderni che avevi eliminato restano fuori: se li rivuoi usa')} "Apri copia".`,
+  ].filter(Boolean).join('\n\n');
+}
+
+// Una copia alla volta: se si interrompe, quelle già fatte restano e la prossima volta si riprende dalle altre.
+async function restoreAll(files, onProgress) {
+  const errors = [];
+  let restored = 0;
+  for (const [i, f] of files.entries()) {
+    onProgress(i + 1);
+    try {
+      const id = await importCopy(await drive.read(f)), n = await db.get('notebooks', id);
+      await drive.adopt(id, copyKey(f.name), describe(n, await editor.pagesInOrder(n)));
+      restored++;
+    } catch (err) {
+      errors.push(`${f.name}: ${err.message}`);
+      if (err.login || !navigator.onLine) break;
+    }
+  }
+  return { restored, errors };
+}
+
+let restoring = false;
+$('#drive-restore').onclick = async () => {
+  if (restoring) return;
+  restoring = true;
+  const say = t => { $('#drive-status').textContent = t; };
+  try {
+    say('Controllo quali quaderni mancano…');
+    const known = [...await db.all('notebooks'), ...await sync.cloudNotebooks()];
+    const plan = planRestore(await drive.list(), known, await drive.restoredNames());
+    if (!plan.todo.length) {
+      return await refreshDrive(`Niente da ripristinare: ${count(plan.present.length, 'quaderno già presente', 'quaderni già presenti')}, ${count(plan.deleted.length, 'eliminato da te', 'eliminati da te')}.`);
+    }
+    if (!confirm(restoreQuestion(plan))) return await refreshDrive();
+    const { restored, errors } = await restoreAll(plan.todo, n => say(`Ripristino ${n} di ${plan.todo.length}… Non chiudere l'app.`));
+    await refreshDrive(`${count(restored, 'quaderno ripristinato', 'quaderni ripristinati')} su ${plan.todo.length}.`);
+    if ($('#editor').hidden) renderLib();
+    if (errors.length) alert('Non ripristinati:\n\n' + errors.join('\n'));
+  } catch (err) {
+    await refreshDrive('Ripristino non riuscito: ' + err.message);
+  } finally { restoring = false; }
+};
+
 $('#drive-off').onclick = async () => {
   if (!confirm('Scollegare il backup? I file già salvati restano nel tuo account.')) return;
   await drive.disconnect();
