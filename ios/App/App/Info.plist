@@ -58,6 +58,18 @@
 	<string>GrafiteNote usa la fotocamera per inserire foto e scansioni nelle pagine.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>GrafiteNote salva nella libreria le immagini che esporti.</string>
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.it.golduck.grafitenote</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
+			<true/>
+			<key>NSUbiquitousContainerName</key>
+			<string>GrafiteNote</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key>
+			<string>None</string>
+		</dict>
+	</dict>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>UIViewControllerBasedStatusBarAppearance</key>

@@ -488,7 +488,7 @@ async function indexInk() {
   } catch (err) { console.warn('lettura della scrittura', err); } finally { indexing = false; }
 }
 
-// ---------- backup (Google Drive, OneDrive) ----------
+// ---------- backup (iCloud, Google Drive, OneDrive) ----------
 
 const packed = (n, pages) => packNotebook(n, pages, key => editor.blobOf(n, key));
 
@@ -565,7 +565,7 @@ $('#drive-connect').onclick = async e => {
 async function connectBackup(kind, say, done) {
   try {
     const wait = drive.connect(kind); // apre la finestra: prima non ci devono essere attese
-    say('Completa l\'accesso nella finestra che si è aperta…');
+    say(drive.opensWindow(kind) ? 'Completa l\'accesso nella finestra che si è aperta…' : 'Collego…');
     await wait;
     driveWarned = false;
     await done();

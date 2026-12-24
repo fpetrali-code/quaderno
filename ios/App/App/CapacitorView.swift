@@ -71,7 +71,12 @@ public class QuadernoPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "aiStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readText", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "ask", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "translate", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "translate", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "icloudCheck", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "icloudList", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "icloudAppend", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "icloudCommit", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "icloudRead", returnType: CAPPluginReturnPromise)
     ]
 
     // Versione e build, per le Impostazioni.
@@ -139,6 +144,74 @@ public class QuadernoPlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.main.async {
             call.resolve(QuadernoPlugin.received.map { ["url": $0] } ?? [:])
             QuadernoPlugin.received = nil
+        }
+    }
+
+    // ---------- backup in iCloud ----------
+
+    // Una coda propria: preparare il contenitore o scaricare una copia può richiedere tempo.
+    private let backupQueue = DispatchQueue(label: "it.golduck.grafitenote.backup", qos: .utility)
+
+    private func onBackupQueue(_ call: CAPPluginCall, _ work: @escaping () throws -> [String: Any]) {
+        backupQueue.async {
+            do { call.resolve(try work()) } catch { call.reject(error.localizedDescription, nil, error) }
+        }
+    }
+
+    @objc func icloudCheck(_ call: CAPPluginCall) {
+        onBackupQueue(call) {
+            _ = try BackupFolder.iCloud()
+            return [:]
+        }
+    }
+
+    @objc func icloudList(_ call: CAPPluginCall) {
+        onBackupQueue(call) {
+            let format = ISO8601DateFormatter()
+            return ["files": try BackupFolder.iCloud().list().map { ["name": $0.name, "size": $0.size, "date": format.string(from: $0.date)] }]
+        }
+    }
+
+    // Un quaderno con registrazioni può pesare centinaia di MB: arriva a pezzi in un file temporaneo
+    // e passa in iCloud solo quando è completo (icloudCommit).
+    private func uploadURL(_ call: CAPPluginCall) throws -> URL {
+        guard let id = UUID(uuidString: call.getString("upload") ?? "") else { throw BackupFolder.Failure.invalidName }
+        return FileManager.default.temporaryDirectory.appendingPathComponent("backup-\(id.uuidString)")
+    }
+
+    @objc func icloudAppend(_ call: CAPPluginCall) {
+        guard let data = Data(base64Encoded: call.getString("data") ?? "") else { return call.reject("dati mancanti") }
+        onBackupQueue(call) { [weak self] in
+            guard let url = try self?.uploadURL(call) else { return [:] }
+            if !FileManager.default.fileExists(atPath: url.path) { try Data().write(to: url) }
+            let file = try FileHandle(forWritingTo: url)
+            defer { try? file.close() }
+            do {
+                try file.seekToEnd()
+                try file.write(contentsOf: data)
+            } catch {
+                try? FileManager.default.removeItem(at: url) // tipicamente spazio finito: non lasciare il pezzo incompleto
+                throw error
+            }
+            return [:]
+        }
+    }
+
+    @objc func icloudCommit(_ call: CAPPluginCall) {
+        onBackupQueue(call) { [weak self] in
+            guard let url = try self?.uploadURL(call) else { return [:] }
+            defer { try? FileManager.default.removeItem(at: url) }
+            try BackupFolder.iCloud().store(url, as: call.getString("name") ?? "", replacing: call.getString("previous"))
+            return [:]
+        }
+    }
+
+    // Restituisce il percorso di una copia temporanea, che la pagina legge direttamente.
+    @objc func icloudRead(_ call: CAPPluginCall) {
+        onBackupQueue(call) {
+            let copy = FileManager.default.temporaryDirectory.appendingPathComponent("ripristino.grafitenote")
+            try BackupFolder.iCloud().copy(call.getString("name") ?? "", to: copy)
+            return ["path": copy.absoluteString]
         }
     }
 
