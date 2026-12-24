@@ -11,14 +11,17 @@ Costi: zero. Il codice gira su un hosting statico gratuito (GitHub Pages o Cloud
 - Ogni pagina ha il suo modello: "Aggiungi pagina" → "Scegli modello…" per una pagina nuova o per cambiare quella corrente
 - Penna sensibile alla pressione, stilografica (lo spessore cambia con la pressione e la direzione, attacco e stacco affusolati), evidenziatore trasparente, 8 colori più un selettore libero, spessore regolabile
 - Gomma (cancella il tratto intero)
-- Forme dritte: linea, freccia, rettangolo, ellisse
+- Scrivi: penna, stilografica, matita, pennarello, pennello, evidenziatore, ognuno con spessore fine, medio, grosso o a piacere e tratto continuo, tratteggiato o punteggiato
+- Forme: 27 già pronte tra linee, figure geometriche, simboli per diagrammi e assi cartesiani. Trascina per la misura, tocca per averne una già pronta
+- Riempi: tocca dentro una forma chiusa (anche fatta a mano) per colorarla, ritocca con lo stesso colore per svuotarla. Non riempie le aree chiuse da più tratti separati
+- Tabelle e grafici a barre, a linee e a torta: "Inserisci" (+). Per modificarli selezionali con il lazo e tocca "Modifica", oppure toccali con lo strumento Testo
 - Lazo: seleziona tratti, testi e foto; trascina per spostare, tira la maniglia in basso a destra per ridimensionare; menu per copiare, duplicare, eliminare; toccando un colore ricolori la selezione
 - Caselle di testo e foto (anche dalla fotocamera dell'iPad)
 - Import di PDF su cui scrivere sopra, anche più file insieme
 - Import di immagini (una pagina per foto), Word (.docx) e PowerPoint (.pptx) convertiti in PDF: la conversione è approssimata, per un risultato fedele salva prima in PDF
 - Storico da GoodNotes: "Importa" legge i quaderni `.goodnotes` e gli zip del backup (le cartelle dello zip diventano cartelle). Tratti, testi, forme e foto restano modificabili, lo sfondo e le registrazioni arrivano con il quaderno. Non passano i "documenti di testo" di GoodNotes: per quelli usa l'export in PDF. Alla fine l'app elenca gli elementi che non è riuscita a leggere. Il formato non è pubblico: il lettore segue la [descrizione di goodnotes-codec](https://github.com/Taylor-Nilsen/goodnotes-codec) e un aggiornamento di GoodNotes può richiedere modifiche.
 - Pagine aggiunte a un quaderno esistente da immagini, PDF, Word o PowerPoint (pulsante "Aggiungi pagina")
-- Registrazione audio (microfono nella barra) e allegati di qualsiasi tipo (graffetta): restano nel quaderno e si sincronizzano
+- Registrazione audio ("Inserisci" → "Registra audio") e allegati di qualsiasi tipo ("Inserisci" → "Allegati e registrazioni"): restano nel quaderno e si sincronizzano
 - Condivisione: dal menu ⋯ di un quaderno, "Condividi…" con l'email di un'altra persona che ha un account Quaderno. Quando accetta l'invito lo vede e lo modifica in "Condivisi con me" (anche svuotando o eliminando pagine, quindi condividi con chi ti fidi); puoi togliere la condivisione quando vuoi
 - Export in PDF: su iPad apre il foglio di condivisione (AirDrop verso il Mac, File, Mail), su computer scarica il file
 - Pannello pagine con miniature: sposta, duplica, elimina pagine

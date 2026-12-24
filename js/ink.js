@@ -1,5 +1,6 @@
 // Geometria e matematica dei tratti: niente DOM, così gira anche nei test con Node.
 import { getStroke } from '../vendor/perfect-freehand.mjs';
+import { validGrid } from './grid.js';
 
 export const uid = () => crypto.randomUUID();
 export const A4 = [595, 842];
@@ -15,15 +16,22 @@ export const PAPERS = {
 export const PAPER_TONES = { '': 'Bianca', '#fbf6e9': 'Avorio', '#fff6c7': 'Gialla', '#e8f1fb': 'Azzurra', '#eaf6e4': 'Verde', '#fbe9ee': 'Rosa', '#ededed': 'Grigia' };
 
 // Elementi di una pagina (unità = punti PDF, y verso il basso):
-//   tratto {i, t:'pen'|'fountain'|'hl'|'shape', c, w, p:[x,y,pressione, ...], raw?} (raw = importato: punti già definitivi, da non smussare)
+//   tratto {i, t:'pen'|'fountain'|'pencil'|'marker'|'brush'|'hl'|'shape', c, w, p:[x,y,pressione, ...], d?, f?, raw?}
+//     d = 'dash'|'dot' tratteggio, f = colore di riempimento, raw = importato: punti già definitivi, da non smussare
+//   tabella o grafico {i, t:'grid', ...}: vedi grid.js
 //   testo  {i, t:'text', x, y, w, h, s, c, v}
 //   foto   {i, t:'img', x, y, w, h, src}
 const OPTS = {
   pen: { thinning: 0.6, smoothing: 0.5, streamline: 0.45 },
   fountain: { thinning: 1, smoothing: 0.6, streamline: 0.4 }, // thinning 1: la larghezza la decide tutta nibWidths
+  pencil: { thinning: 0.35, smoothing: 0.5, streamline: 0.4 },
+  marker: { thinning: 0, smoothing: 0.5, streamline: 0.45 },
+  brush: { thinning: 0.95, smoothing: 0.6, streamline: 0.5 },
   hl: { thinning: 0, smoothing: 0.5, streamline: 0.5 },
   shape: { thinning: 0, smoothing: 0, streamline: 0 },
 };
+
+export const strokeAlpha = s => ({ hl: HL_ALPHA, pencil: 0.8, marker: 0.85 })[s.t] ?? 1;
 
 export function points(s) {
   const a = [];
@@ -66,21 +74,22 @@ function densify(pts) {
   return out;
 }
 
-// Attacco e stacco affusolati, più corti nei tratti brevi perché punti e accenti restino visibili.
-function fountainOutline(s, last) {
-  const pts = densify(points(s));
+// Stilografica e pennello: attacco e stacco affusolati, più corti nei tratti brevi perché punti e accenti restino visibili.
+function taperedOutline(s, last) {
+  const pts = densify(points(s)), brush = s.t === 'brush';
   let length = 0;
   for (let k = 1; k < pts.length; k++) length += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
   const taper = max => (length > s.w * 2 ? Math.min(max, length * 0.2) : 0);
-  return getStroke(nibWidths(pts), {
-    size: s.w, ...OPTS.fountain, simulatePressure: false, last,
-    start: { taper: taper(s.w * 1.5) },
-    end: { taper: last ? taper(s.w * 3) : 0 }, // mentre si scrive la punta non si assottiglia sotto la matita
+  return getStroke(brush ? pts : nibWidths(pts), {
+    size: s.w, ...OPTS[s.t], last,
+    simulatePressure: brush && pts.every(p => p[2] === pts[0][2]), // mouse e dito non danno la pressione: la fa la velocità
+    start: { taper: taper(s.w * (brush ? 2.5 : 1.5)) },
+    end: { taper: last ? taper(s.w * (brush ? 5 : 3)) : 0 }, // mentre si scrive la punta non si assottiglia sotto la matita
   });
 }
 
 export function outline(s, last = true) {
-  if (s.t === 'fountain') return fountainOutline(s, last);
+  if (s.t === 'fountain' || s.t === 'brush') return taperedOutline(s, last);
   return getStroke(points(s), { size: s.w, ...OPTS[s.t], ...(s.raw && { streamline: 0 }), simulatePressure: false, last });
 }
 
@@ -99,6 +108,89 @@ export function svgPath(poly) {
   return d + 'Z';
 }
 
+const MAX_PIECES = 5000; // un tratto enorme arrivato da fuori non deve bloccare il disegno
+
+// Passi regolari lungo il tratto: fn(x, y, direzione) ogni step punti.
+function walk(s, step, fn) {
+  let left = 0, n = 0;
+  for (let k = 3; k < s.p.length; k += 3) {
+    const ax = s.p[k - 3], ay = s.p[k - 2], dx = s.p[k] - ax, dy = s.p[k + 1] - ay, len = Math.hypot(dx, dy);
+    for (; left < len; left += step) { if (++n > MAX_PIECES) return; fn(ax + (dx * left) / len, ay + (dy * left) / len, Math.atan2(dy, dx), n); }
+    left -= len;
+  }
+}
+
+// Tratteggio: pezzi di spessore costante, i puntini sono pezzi di un solo punto.
+function dashes(s) {
+  const w = Math.max(0.2, s.w), out = [];
+  if (s.p.length < 6) return [s.p];
+  if (s.d === 'dot') { walk(s, w * 2.4, (x, y) => out.push([x, y, 0.5])); return out; }
+  walk(s, w * 0.7, (x, y, a, n) => { // 5 passi pieni e 4 vuoti
+    const k = (n - 1) % 9;
+    if (k === 0) out.push([]);
+    if (k < 5) out[out.length - 1].push(x, y, 0.5);
+  });
+  return out;
+}
+
+// Grana della matita: forellini nel tratto, disegnati in senso contrario al contorno così la regola "nonzero" li svuota.
+function grain(s) {
+  const rnd = n => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
+  let d = '';
+  walk(s, Math.max(0.8, s.w * 0.3), (x, y, a, n) => {
+    const o = (rnd(n) - 0.5) * s.w * 0.9, r = s.w * (0.05 + 0.13 * rnd(n + 0.5)), cx = x - o * Math.sin(a), cy = y + o * Math.cos(a);
+    d += `M${f(cx + r)} ${f(cy)}L${f(cx)} ${f(cy - r)} ${f(cx - r)} ${f(cy)} ${f(cx)} ${f(cy + r)}Z`;
+  });
+  return d;
+}
+
+// Forme: spessore costante e angoli netti. Ogni pezzo è una striscia tra i due bordi paralleli; dove la linea torna indietro
+// (punte di freccia) comincia un pezzo nuovo. Strisce e tondini girano tutti nello stesso verso, così sovrapponendosi non si bucano.
+function shapeSvg(s) {
+  const P = [], r = s.w / 2;
+  for (let k = 0; k < s.p.length; k += 3) {
+    const q = [s.p[k], s.p[k + 1]], n = P.length;
+    if (n && Math.hypot(q[0] - P[n - 1][0], q[1] - P[n - 1][1]) < 0.05) continue;
+    if (n > 1) { // punti in fila sullo stesso lato: ne basta uno
+      const [a, b] = [P[n - 2], P[n - 1]], ux = b[0] - a[0], uy = b[1] - a[1], vx = q[0] - b[0], vy = q[1] - b[1];
+      if (ux * vx + uy * vy > 0 && Math.abs(ux * vy - uy * vx) < 0.02 * Math.hypot(ux, uy) * Math.hypot(vx, vy)) P.pop();
+    }
+    P.push(q);
+  }
+  const ring = pts => 'M' + pts.map(([x, y]) => `${f(x)} ${f(y)}`).join('L') + 'Z';
+  const disc = ([x, y]) => ring(Array.from({ length: 16 }, (_, i) => [x + r * Math.cos((i * Math.PI) / 8), y + r * Math.sin((i * Math.PI) / 8)]));
+  if (P.length < 2) return P.length ? disc(P[0]) : '';
+  const last = P.length - 1, closed = last > 2 && Math.hypot(P[0][0] - P[last][0], P[0][1] - P[last][1]) < 0.3;
+  if (closed) P.pop();
+  const n = P.length, normal = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[1] - a[1]) / l, (a[0] - b[0]) / l]; };
+  // bordo nel vertice i: somma delle due normali, allungata fino all'incrocio dei lati; null se l'angolo è troppo acuto
+  const corner = i => {
+    const u = normal(P[(i + n - 1) % n], P[i]), v = normal(P[i], P[(i + 1) % n]), k = 1 + u[0] * v[0] + u[1] * v[1];
+    return k < 0.12 ? null : [((u[0] + v[0]) / k) * r, ((u[1] + v[1]) / k) * r];
+  };
+  const corners = P.map((_, i) => (closed || (i && i < n - 1) ? corner(i) : null));
+  const side = (i, o, k) => [P[i][0] + k * o[0], P[i][1] + k * o[1]];
+  if (closed && corners.every(Boolean)) return ring(P.map((_, i) => side(i, corners[i], 1))) + ring(P.map((_, i) => side(i, corners[i], -1)).reverse());
+  let L = [], R = [], d = '';
+  for (let i = 0; i < n - (closed ? 0 : 1); i++) {
+    const j = (i + 1) % n, flat = normal(P[i], P[j]).map(v => v * r);
+    if (!L.length) { d += disc(P[i]); L.push(side(i, flat, 1)); R.push(side(i, flat, -1)); }
+    const o = i + 1 < n ? corners[j] : null;
+    L.push(side(j, o || flat, 1));
+    R.push(side(j, o || flat, -1));
+    if (!o) { d += ring([...L, ...R.reverse()]) + disc(P[j]); L = []; R = []; }
+  }
+  return d;
+}
+
+// Il tratto pronto da riempire col suo colore, uguale su schermo, PDF e SVG.
+export function strokeSvg(s, last = true) {
+  if (s.d) return dashes(s).map(p => shapeSvg({ w: s.w, p })).join('');
+  if (s.t === 'shape') return shapeSvg(s);
+  return svgPath(outline(s, last)) + (s.t === 'pencil' ? grain(s) : '');
+}
+export const fillSvg = s => 'M' + points(s).map(([x, y]) => `${f(x)} ${f(y)}`).join('L') + 'Z';
+
 export function addPoint(s, x, y, pr) {
   const p = s.p, n = p.length;
   if (n && Math.hypot(x - p[n - 3], y - p[n - 2]) < 0.6) return;
@@ -112,7 +204,8 @@ const box = (L, x0, y0, x1, y1) => L.push([x0, y0, x1, y0], [x1, y0, x1, y1], [x
 const isId = x => typeof x === 'string' && /^[\w-]{1,64}$/.test(x), HEX = /^#[0-9a-f]{6}$/i, COLOR = /^#[0-9a-f]{3,8}$/i;
 export const cleanItems = items => (Array.isArray(items) ? items : []).filter(it => it && typeof it === 'object' && (it.t === 'img'
   ? String(it.src).startsWith('data:image/')
-  : COLOR.test(it.c) && (it.t === 'text' ? typeof it.v === 'string' : Array.isArray(it.p) && it.p.every(Number.isFinite))));
+  : COLOR.test(it.c) && (it.t === 'text' ? typeof it.v === 'string'
+    : Array.isArray(it.p) && it.p.every(Number.isFinite) && (!it.f || HEX.test(it.f)) && (it.t !== 'grid' || (HEX.test(it.c) && validGrid(it))))));
 export const cleanPage = p => ({ ...p, bg: String(p.bg), pc: HEX.test(p.pc) ? p.pc : '', items: cleanItems(p.items) });
 export const cleanNotebook = n => ({
   ...n, title: String(n.title ?? ''), folder: String(n.folder ?? ''),
@@ -217,9 +310,9 @@ function segDist(px, py, ax, ay, bx, by) {
   return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 }
 
-// La gomma cancella solo l'inchiostro, come in GoodNotes: testo e foto si tolgono col lazo.
+// La gomma cancella solo l'inchiostro, come in GoodNotes: testo, foto, tabelle e grafici si tolgono col lazo.
 export function hitStroke(s, x, y, r) {
-  if (!s.p) return false;
+  if (!s.p || s.t === 'grid') return false;
   const b = bbox(s);
   if (x < b[0] - r || x > b[2] + r || y < b[1] - r || y > b[3] + r) return false;
   const p = s.p, rr = r + s.w / 2;
@@ -235,6 +328,28 @@ export function inPoly(x, y, poly) {
     if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
+}
+
+// Riempie la più piccola forma chiusa che contiene il punto; lo stesso colore una seconda volta la svuota. null = niente da riempire.
+// La forma scende sotto la scrittura che contiene, ma resta sopra foto e forme piene più grandi.
+export function fillAt(items, x, y, c) {
+  const area = b => (b[2] - b[0]) * (b[3] - b[1]);
+  const closed = it => {
+    if (!it.p || it.p.length < 12 || it.t === 'hl' || it.t === 'grid') return false;
+    const b = bbox(it), n = it.p.length;
+    return Math.hypot(it.p[0] - it.p[n - 3], it.p[1] - it.p[n - 2]) <= 0.2 * Math.hypot(b[2] - b[0], b[3] - b[1]) && inPoly(x, y, points(it));
+  };
+  const hits = items.filter(closed);
+  if (!hits.length) return null;
+  const hit = hits.reduce((a, b) => (area(bbox(b)) < area(bbox(a)) ? b : a)), { f: old, ...empty } = hit;
+  if (old === c) return items.map(it => (it === hit ? empty : it));
+  const rest = items.filter(it => it !== hit), b = bbox(hit);
+  const under = rest.findLastIndex(it => {
+    if (!it.lock && !it.f && it.t !== 'img') return false;
+    const o = bbox(it);
+    return (it.lock || area(o) >= area(b)) && o[0] < b[2] && o[2] > b[0] && o[1] < b[3] && o[3] > b[1];
+  });
+  return rest.toSpliced ? rest.toSpliced(under + 1, 0, { ...empty, f: c }) : [...rest.slice(0, under + 1), { ...empty, f: c }, ...rest.slice(under + 1)];
 }
 
 // Un tratto è preso se almeno metà dei suoi punti cade nel lazo; testo e foto se ci cade il centro.
@@ -257,7 +372,7 @@ export function transform(it, dx, dy, s = 1, ox = 0, oy = 0) {
   if (it.p) {
     const p = it.p.slice();
     for (let k = 0; k < p.length; k += 3) { p[k] = X(p[k]); p[k + 1] = Y(p[k + 1]); }
-    return { ...it, p, w: it.w * s };
+    return { ...it, p, w: it.w * s, ...(it.s && { s: it.s * s }) };
   }
   const o = { ...it, x: X(it.x), y: Y(it.y), w: it.w * s };
   if (it.h) o.h = it.h * s;
@@ -265,24 +380,100 @@ export function transform(it, dx, dy, s = 1, ox = 0, oy = 0) {
   return o;
 }
 
+// Forme a lati dritti, in frazioni del riquadro.
+const regular = (n, k = 1) => Array.from({ length: n * (k < 1 ? 2 : 1) }, (_, i, m = n * (k < 1 ? 2 : 1)) => {
+  const a = (i / m) * Math.PI * 2 - Math.PI / 2, r = (i % 2 && k < 1 ? k : 1) / 2;
+  return [0.5 + r * Math.cos(a), 0.5 + r * Math.sin(a)];
+});
+const POLY = {
+  square: [[0, 0], [1, 0], [1, 1], [0, 1]], triangle: [[0.5, 0], [1, 1], [0, 1]], rtriangle: [[0, 0], [1, 1], [0, 1]],
+  rhombus: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]], para: [[0.22, 0], [1, 0], [0.78, 1], [0, 1]], trapezoid: [[0.22, 0], [0.78, 0], [1, 1], [0, 1]],
+  pentagon: regular(5), hexagon: [[0.25, 0], [0.75, 0], [1, 0.5], [0.75, 1], [0.25, 1], [0, 0.5]], octagon: [[0.29, 0], [0.71, 0], [1, 0.29], [1, 0.71], [0.71, 1], [0.29, 1], [0, 0.71], [0, 0.29]],
+  star: regular(5, 0.4), cross: [[0.33, 0], [0.67, 0], [0.67, 0.33], [1, 0.33], [1, 0.67], [0.67, 0.67], [0.67, 1], [0.33, 1], [0.33, 0.67], [0, 0.67], [0, 0.33], [0.33, 0.33]],
+  block: [[0, 0.28], [0.6, 0.28], [0.6, 0], [1, 0.5], [0.6, 1], [0.6, 0.72], [0, 0.72]], bubble: [[0, 0], [1, 0], [1, 0.75], [0.45, 0.75], [0.2, 1], [0.22, 0.75], [0, 0.75]],
+};
+export const SHAPES = {
+  'Linee e frecce': { line: 'Linea', arrow: 'Freccia', arrow2: 'Freccia doppia', elbow: 'Freccia ad angolo', brace: 'Graffa' },
+  'Forme geometriche': {
+    rect: 'Rettangolo', square: 'Quadrato', ellipse: 'Ellisse', circle: 'Cerchio', triangle: 'Triangolo', rtriangle: 'Triangolo rettangolo', rhombus: 'Rombo',
+    para: 'Parallelogramma', trapezoid: 'Trapezio', pentagon: 'Pentagono', hexagon: 'Esagono', octagon: 'Ottagono', star: 'Stella', cross: 'Croce',
+  },
+  'Diagrammi e grafici': {
+    round: 'Processo (angoli tondi)', pill: 'Inizio o fine', document: 'Documento', cylinder: 'Archivio dati', block: 'Freccia piena', bubble: 'Fumetto',
+    axes: 'Assi cartesiani', axes4: 'Assi a quattro quadranti',
+  },
+};
+
 export function shapePoints(kind, x0, y0, x1, y1) {
   const P = [];
+  if (kind === 'square' || kind === 'circle') { // lati uguali, nella direzione in cui si trascina
+    const m = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+    x1 = x0 + (x1 < x0 ? -m : m);
+    y1 = y0 + (y1 < y0 ? -m : m);
+  }
   const seg = (ax, ay, bx, by) => {
     const n = Math.max(2, Math.ceil(Math.hypot(bx - ax, by - ay) / 6));
     for (let i = P.length ? 1 : 0; i <= n; i++) P.push(ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n, 0.5);
   };
+  // Punta di freccia in (x, y) rivolta verso a; torna sulla punta, così il tratto può proseguire.
+  const tip = (x, y, a, len) => {
+    const l = Math.min(18, len / 3);
+    for (const s of [-0.45, 0.45]) { const h = [x - l * Math.cos(a + s), y - l * Math.sin(a + s)]; seg(x, y, ...h); seg(...h, x, y); }
+  };
+  const arc = (cx, cy, rx, ry, a, b) => {
+    const n = Math.max(6, Math.ceil((Math.abs(b - a) * 32) / Math.PI)); // 64 lati per un giro intero
+    for (let i = 0; i <= n; i++) { const t = a + ((b - a) * i) / n; P.push(cx + rx * Math.cos(t), cy + ry * Math.sin(t), 0.5); }
+  };
+  const Q = Math.PI / 2;
+  const rounded = (l, t, r, b, k) => {
+    arc(l + k, t + k, k, k, 2 * Q, 3 * Q); arc(r - k, t + k, k, k, 3 * Q, 4 * Q); arc(r - k, b - k, k, k, 0, Q); arc(l + k, b - k, k, k, Q, 2 * Q);
+    seg(l, b - k, l, t + k);
+  };
+  const CURVED = {
+    round: (l, t, r, b) => rounded(l, t, r, b, Math.min(r - l, b - t) * 0.18),
+    pill: (l, t, r, b) => rounded(l, t, r, b, Math.min(r - l, b - t) / 2),
+    document: (l, t, r, b) => {
+      const h = (b - t) * 0.12, n = 32;
+      seg(l, t, r, t); seg(r, t, r, b - h);
+      for (let i = 0; i <= n; i++) P.push(r - ((r - l) * i) / n, b - h + h * Math.sin((i / n) * Math.PI * 2), 0.5);
+      seg(l, b - h, l, t);
+    },
+    cylinder: (l, t, r, b) => { // coperchio e fianchi girano nello stesso verso: si riempie tutto
+      const rx = (r - l) / 2, ry = Math.min((b - t) * 0.15, rx), cx = l + rx;
+      arc(cx, t + ry, rx, ry, 2 * Q, -2 * Q);
+      seg(l, t + ry, l, b - ry);
+      arc(cx, b - ry, rx, ry, 2 * Q, 0);
+      seg(r, b - ry, r, t + ry);
+      arc(cx, t + ry, rx, ry, 0, -2 * Q);
+    },
+    brace: (l, t, r, b) => {
+      const m = (l + r) / 2, y = (t + b) / 2, k = Math.min(m - l, (b - t) / 4);
+      arc(r, t + k, r - m, k, 3 * Q, 2 * Q); seg(m, t + k, m, y - k); arc(l, y - k, m - l, k, 0, Q);
+      arc(l, y + k, m - l, k, 3 * Q, 4 * Q); seg(m, y + k, m, b - k); arc(r, b - k, r - m, k, 2 * Q, Q);
+    },
+    axes: (l, t, r, b) => { tip(l, t, -Q, b - t); seg(l, t, l, b); seg(l, b, r, b); tip(r, b, 0, r - l); },
+    axes4: (l, t, r, b) => {
+      const x = (l + r) / 2, y = (t + b) / 2;
+      tip(x, t, -Q, b - t); seg(x, t, x, b); seg(x, b, x, y); seg(x, y, l, y); seg(l, y, r, y); tip(r, y, 0, r - l);
+    },
+  };
   if (kind === 'rect') {
     seg(x0, y0, x1, y0); seg(x1, y0, x1, y1); seg(x1, y1, x0, y1); seg(x0, y1, x0, y0);
-  } else if (kind === 'ellipse') {
-    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = Math.abs(x1 - x0) / 2, ry = Math.abs(y1 - y0) / 2;
-    for (let i = 0; i <= 64; i++) { const a = (i / 64) * Math.PI * 2; P.push(cx + rx * Math.cos(a), cy + ry * Math.sin(a), 0.5); }
+  } else if (kind === 'ellipse' || kind === 'circle') {
+    arc((x0 + x1) / 2, (y0 + y1) / 2, Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, 0, Math.PI * 2);
+  } else if (kind in POLY) {
+    const at = POLY[kind].map(([u, v]) => [x0 + u * (x1 - x0), y0 + v * (y1 - y0)]);
+    at.forEach((a, i) => seg(...a, ...at[(i + 1) % at.length]));
+  } else if (kind in CURVED) {
+    CURVED[kind](Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1));
+  } else if (kind === 'elbow') {
+    seg(x0, y0, x1, y0);
+    seg(x1, y0, x1, y1);
+    tip(x1, y1, y1 < y0 ? -Math.PI / 2 : Math.PI / 2, Math.abs(y1 - y0));
   } else {
+    if (kind === 'arrow2') tip(x0, y0, Math.atan2(y0 - y1, x0 - x1), Math.hypot(x1 - x0, y1 - y0));
     seg(x0, y0, x1, y1);
-    if (kind === 'arrow') {
-      const a = Math.atan2(y1 - y0, x1 - x0), l = Math.min(18, Math.hypot(x1 - x0, y1 - y0) / 3);
-      const h1 = [x1 - l * Math.cos(a - 0.45), y1 - l * Math.sin(a - 0.45)], h2 = [x1 - l * Math.cos(a + 0.45), y1 - l * Math.sin(a + 0.45)];
-      seg(x1, y1, ...h1); seg(...h1, x1, y1); seg(x1, y1, ...h2);
-    }
+    if (kind !== 'line') tip(x1, y1, Math.atan2(y1 - y0, x1 - x0), Math.hypot(x1 - x0, y1 - y0));
   }
   return P.map(v => Math.round(v * 10) / 10);
 }

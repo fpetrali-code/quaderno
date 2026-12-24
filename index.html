@@ -43,23 +43,14 @@
     <a href="#" id="ed-back" class="ic" aria-label="Torna ai quaderni"><svg viewBox="0 0 20 20"><path d="M12.5 4l-6 6 6 6"/></svg></a>
     <span id="ed-title" class="title"></span>
     <div class="group" role="toolbar" aria-label="Strumenti">
-      <button class="ic" data-tool="pen" aria-label="Penna" title="Penna"><svg viewBox="0 0 20 20"><path d="M3 17l3.2-.8 9.3-9.3a1.6 1.6 0 00-2.4-2.4L3.8 13.8z"/></svg></button>
-      <button class="ic" data-tool="fountain" aria-label="Stilografica" title="Stilografica"><svg viewBox="0 0 20 20"><path d="M3 17l2.5-8.5L11 5l4 4-3.5 5.5zM3 17l5.5-5.5M11 5l2-2 4 4-2 2"/><circle cx="9.3" cy="10.7" r="1.1"/></svg></button>
-      <button class="ic" data-tool="hl" aria-label="Evidenziatore" title="Evidenziatore"><svg viewBox="0 0 20 20"><path d="M3 17h6M6.5 13.5l7.5-7.5 3 3-7.5 7.5H6.5z"/></svg></button>
+      <button class="ic" id="ed-write" aria-label="Scrivi" title="Scrivi"></button>
       <button class="ic" data-tool="eraser" aria-label="Gomma" title="Gomma"><svg viewBox="0 0 20 20"><path d="M8 17h9M3.5 13l7.5-7.5 5 5-6.5 6.5H7.5z"/></svg></button>
+      <button class="ic" data-tool="fill" aria-label="Riempi una forma" title="Riempi una forma"><svg viewBox="0 0 20 20"><path d="M8.5 3.5l6.5 6.5-5.2 5.2a1.6 1.6 0 01-2.3 0L3.3 11a1.6 1.6 0 010-2.3L8.5 3.5zM8.5 3.5L7 2M3 10h12"/><path d="M17 12.5c.9 1.3 1.3 2.1 1.3 2.8a1.3 1.3 0 01-2.6 0c0-.7.4-1.5 1.3-2.8z" fill="currentColor"/></svg></button>
       <button class="ic" data-tool="lasso" aria-label="Lazo: seleziona, sposta, ridimensiona" title="Lazo"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="8" rx="7" ry="4.5" stroke-dasharray="2.2 2"/><path d="M6.5 12c-1.5 1.5-.5 4.5 2 4"/></svg></button>
       <button class="ic" data-tool="shape" aria-label="Forme" title="Forme"><svg viewBox="0 0 20 20"><rect x="2.5" y="2.5" width="8" height="8" rx="1"/><circle cx="13.5" cy="13.5" r="4"/></svg></button>
       <button class="ic" data-tool="text" aria-label="Testo" title="Testo"><svg viewBox="0 0 20 20"><path d="M4 5.5V3.5h12v2M10 3.5v13M7.5 16.5h5"/></svg></button>
-      <button class="ic" id="ed-img" aria-label="Inserisci immagine" title="Immagine"><svg viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="1.5"/><circle cx="7" cy="8" r="1.4"/><path d="M3 15l4-4 3 3 3-3 4 4"/></svg></button>
-      <button class="ic" id="ed-rec" aria-label="Registra audio" title="Registra audio" aria-pressed="false"><svg viewBox="0 0 20 20"><rect x="7.5" y="2.5" width="5" height="9" rx="2.5"/><path d="M4.5 9.5a5.5 5.5 0 0011 0M10 15v2.5"/></svg></button>
+      <button class="ic" id="ed-insert" aria-label="Inserisci tabella, grafico, immagine, registrazione o allegato" title="Inserisci"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2"/><path d="M10 6.7v6.6M6.7 10h6.6"/></svg></button>
       <button class="ic" id="ed-claude" aria-label="Assistente" title="Assistente"><svg viewBox="0 0 20 20"><path d="M10 2.5v4M10 13.5v4M2.5 10h4M13.5 10h4M4.7 4.7l2.8 2.8M12.5 12.5l2.8 2.8M15.3 4.7l-2.8 2.8M7.5 12.5l-2.8 2.8"/></svg></button>
-      <button class="ic" id="ed-files" aria-label="Allegati e registrazioni" title="Allegati e registrazioni"><svg viewBox="0 0 20 20"><path d="M15.5 9.5l-5.8 5.8a3.5 3.5 0 01-5-5l6.3-6.3a2.3 2.3 0 013.3 3.3l-6.2 6.2a1.2 1.2 0 01-1.7-1.7L12 6"/></svg></button>
-    </div>
-    <div class="group" id="ed-colors" aria-label="Colori"></div>
-    <div class="group">
-      <input id="ed-width" type="range" min="0.5" max="40" step="0.5" aria-label="Spessore">
-      <select id="ed-shape" aria-label="Forma"><option value="line">Linea</option><option value="arrow">Freccia</option><option value="rect">Rettangolo</option><option value="ellipse">Ellisse</option></select>
-      <select id="ed-textsize" aria-label="Dimensione testo"><option value="10">10</option><option value="12">12</option><option value="16">16</option><option value="20">20</option><option value="28">28</option><option value="40">40</option></select>
     </div>
     <div class="group">
       <button class="ic" id="ed-undo" aria-label="Annulla" title="Annulla (tocco con due dita)"><svg viewBox="0 0 20 20"><path d="M7 4L3 8l4 4M3 8h9a4.5 4.5 0 010 9H9"/></svg></button>
@@ -74,6 +65,26 @@
       <button class="ic" id="ed-panel-btn" aria-label="Pannello pagine" title="Pagine" aria-pressed="false"><svg viewBox="0 0 20 20"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="11" y="3" width="6" height="6" rx="1"/><rect x="3" y="11" width="6" height="6" rx="1"/><rect x="11" y="11" width="6" height="6" rx="1"/></svg></button>
       <button class="ic" id="ed-export" aria-label="Esporta o condividi PDF" title="Esporta PDF"><svg viewBox="0 0 20 20"><path d="M10 12.5V3M6.5 6.5L10 3l3.5 3.5M4 11v6h12v-6"/></svg></button>
       <span class="dot" data-s="off"></span>
+    </div>
+    <div id="ed-opts">
+      <div class="group" id="ed-pens" role="toolbar" aria-label="Tipo di penna">
+        <button class="ic" data-tool="pen" aria-label="Penna" title="Penna"><svg viewBox="0 0 20 20"><path d="M3 17l3.2-.8 9.3-9.3a1.6 1.6 0 00-2.4-2.4L3.8 13.8z"/></svg></button>
+        <button class="ic" data-tool="fountain" aria-label="Stilografica" title="Stilografica"><svg viewBox="0 0 20 20"><path d="M3 17l2.5-8.5L11 5l4 4-3.5 5.5zM3 17l5.5-5.5M11 5l2-2 4 4-2 2"/><circle cx="9.3" cy="10.7" r="1.1"/></svg></button>
+        <button class="ic" data-tool="pencil" aria-label="Matita" title="Matita"><svg viewBox="0 0 20 20"><path d="M3 17l1-4L13.5 3.5l3 3L7 16zM11.5 5.5l3 3M4 13l3 3"/></svg></button>
+        <button class="ic" data-tool="marker" aria-label="Pennarello" title="Pennarello"><svg viewBox="0 0 20 20"><path d="M6 17.5V10l1.5-2.5h5L14 10v7.5zM8.3 7.5V4.5l3.4-2v5M6 12.5h8"/></svg></button>
+        <button class="ic" data-tool="brush" aria-label="Pennello" title="Pennello"><svg viewBox="0 0 20 20"><path d="M17 3L9.5 10.5M8 9.5l2.5 2.5M9.8 12.2c.8 2.6-1.6 5-6.8 4.6 1.8-1 1.5-2 1.8-3.3.4-1.9 3.2-3.2 5-1.3z"/></svg></button>
+        <button class="ic" data-tool="hl" aria-label="Evidenziatore" title="Evidenziatore"><svg viewBox="0 0 20 20"><path d="M3 17h6M6.5 13.5l7.5-7.5 3 3-7.5 7.5H6.5z"/></svg></button>
+      </div>
+      <button id="ed-shape" class="pick" aria-haspopup="menu"></button>
+      <div class="group" id="ed-sizes" role="group" aria-label="Spessore">
+        <button class="ic" data-size="0" aria-label="Fine" title="Fine"><svg viewBox="0 0 20 20"><path d="M4 14L16 6" stroke-width="1.2"/></svg></button>
+        <button class="ic" data-size="1" aria-label="Medio" title="Medio"><svg viewBox="0 0 20 20"><path d="M4 14L16 6" stroke-width="3"/></svg></button>
+        <button class="ic" data-size="2" aria-label="Grosso" title="Grosso"><svg viewBox="0 0 20 20"><path d="M4.5 13.7l11-7.4" stroke-width="5.5"/></svg></button>
+        <input id="ed-width" type="range" min="0.5" max="40" step="0.5" aria-label="Spessore a piacere">
+      </div>
+      <button class="ic" id="ed-dash" aria-haspopup="menu" title="Tipo di tratto"></button>
+      <select id="ed-textsize" aria-label="Dimensione testo"><option value="10">10</option><option value="12">12</option><option value="16">16</option><option value="20">20</option><option value="28">28</option><option value="40">40</option></select>
+      <div class="group" id="ed-colors" aria-label="Colori"></div>
     </div>
   </header>
   <div class="ed-body">
@@ -100,6 +111,20 @@
     <h2>Modello di pagina</h2>
     <div id="paper-pick"></div>
     <div class="actions"><button value="cancel" formnovalidate>Annulla</button><button value="change" id="paper-change">Cambia questa pagina</button><button value="add" class="primary">Aggiungi pagina</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-grid">
+  <form method="dialog">
+    <h2>Tabella o grafico</h2>
+    <fieldset class="seg" aria-label="Tipo"></fieldset>
+    <label class="field" id="grid-title">Titolo <input name="title" maxlength="80"></label>
+    <div id="grid-cells"></div>
+    <p id="grid-help"></p>
+    <div class="actions" id="grid-size"><button type="button" data-g="+r">+ Riga</button><button type="button" data-g="-r">− Riga</button><button type="button" data-g="+c">+ Colonna</button><button type="button" data-g="-c">− Colonna</button></div>
+    <label class="holes" id="grid-hd"><input type="checkbox" name="hd"> Prima riga come intestazione</label>
+    <p id="grid-error" role="alert"></p>
+    <div class="actions"><button type="button" id="grid-cancel">Annulla</button><button type="button" id="grid-ok" class="primary">Inserisci</button></div>
   </form>
 </dialog>
 
@@ -154,8 +179,8 @@
   <h3>Account e sincronizzazione</h3>
   <ul class="rows">
     <li><span class="f-name"><b id="set-acct"></b><small id="set-status" aria-live="polite"></small></span><button id="set-acct-btn"></button></li>
-    <li><label class="f-name" for="set-sync">Salva i quaderni nel cloud<small>Li ritrovi su iPad, Mac e PC con lo stesso account.</small></label><input type="checkbox" id="set-sync"></li>
-    <li><label class="f-name" for="set-files">Salva nel cloud anche i file<small>PDF, registrazioni e allegati. Se spento, sugli altri dispositivi quelli nuovi mancano.</small></label><input type="checkbox" id="set-files"></li>
+    <li><label class="f-name" for="set-sync">Sincronizza i quaderni<small>Li ritrovi su iPad, Mac e PC con lo stesso account.</small></label><input type="checkbox" id="set-sync"></li>
+    <li><label class="f-name" for="set-files">Sincronizza i file<small>PDF, registrazioni e allegati. Se spento, quelli nuovi restano solo su questo dispositivo.</small></label><input type="checkbox" id="set-files"></li>
     <li><span class="f-name">Da caricare<small id="set-pending"></small></span><button id="set-now">Sincronizza ora</button></li>
   </ul>
   <h3>Archivio esterno</h3>

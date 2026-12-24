@@ -7,12 +7,14 @@ let openMenu = null;
 export function closeMenu() { openMenu?.remove(); openMenu = null; }
 
 // entries: [[etichetta, funzione], ...]; l'etichetta può contenere HTML già sicuro.
-export function menu(anchor, entries) {
+// Una voce senza funzione è un titolo; cls = aspetto del menu.
+export function menu(anchor, entries, cls = '') {
   closeMenu();
   const m = document.createElement('div');
-  m.className = 'menu';
+  m.className = 'menu ' + cls;
   m.setAttribute('role', 'menu');
   entries.forEach(([label, fn]) => {
+    if (!fn) return m.append(Object.assign(document.createElement('h3'), { textContent: label }));
     const b = document.createElement('button');
     b.setAttribute('role', 'menuitem');
     b.innerHTML = label;

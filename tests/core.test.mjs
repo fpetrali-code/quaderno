@@ -323,3 +323,80 @@ test('righe dal server: contenuti ostili o malformati di un quaderno condiviso v
   assert.deepEqual(n, { id: 'N', title: '', folder: 'Casa', pages: ['a-1'], files: [{ id: 'f1', name: '5', size: 2 }] });
   assert.deepEqual(cleanNotebook({ pages: null, files: null }).pages, []);
 });
+
+// ---------- tratti, riempimento, tabelle e grafici ----------
+
+import { strokeSvg, fillAt, SHAPES } from '../js/ink.js';
+import { gridMarks, gridText, num, ticks, frame, tableHeight } from '../js/grid.js';
+
+const W = (t, s) => t.length * s * 0.5;
+const grid = (k, r, extra = {}) => ({ i: 'g', t: 'grid', k, r, hd: true, title: '', v: gridText({ title: '', r }), c: '#257de0', w: 0.7, s: 12, p: shapePoints('rect', 50, 50, 450, 300), ...extra });
+
+test('tratteggio: più pezzi, puntini compresi, e un tratto enorme non blocca il disegno', () => {
+  const s = stroke([[0, 0], [100, 0]]), pieces = d => strokeSvg({ ...s, d }).split('M').length - 1;
+  assert.ok(pieces('dash') > 5 && pieces('dot') > 15);
+  assert.ok(strokeSvg({ ...s, p: [5, 5, 0.5], d: 'dot' }));
+  assert.ok(strokeSvg({ ...s, w: 0, d: 'dot', p: [0, 0, 0.5, 1e9, 0, 0.5] }).length < 5e6);
+  for (const t of ['pencil', 'marker', 'brush']) assert.match(strokeSvg({ ...s, t }), /^M[\d.\- MLQZ]+Z$/);
+});
+
+test('forme del menu: tutte disegnabili, dentro il riquadro anche trascinando al contrario', () => {
+  for (const kind of Object.values(SHAPES).flatMap(Object.keys)) {
+    for (const [a, b, c, d] of [[100, 100, 200, 160], [200, 160, 100, 100]]) {
+      const p = shapePoints(kind, a, b, c, d);
+      assert.ok(p.every(Number.isFinite), kind);
+      assert.match(strokeSvg({ t: 'shape', w: 2, p }), /^M[\d.\- MLZ]+Z$/, kind);
+      if (kind === 'square' || kind === 'circle') continue; // lato = trascinamento più lungo
+      const o = bbox({ w: 0, p });
+      assert.ok(o[0] >= 90 && o[1] >= 90 && o[2] <= 210 && o[3] <= 170, `${kind} ${o}`);
+    }
+    assert.ok(!strokeSvg({ t: 'shape', w: 2, p: shapePoints(kind, 5, 5, 5, 5) }).includes('NaN'), kind);
+  }
+});
+
+test('riempimento: la forma più piccola sotto il dito, sotto la scrittura e sopra le forme piene più grandi', () => {
+  const box = (i, a, b, f) => ({ i, t: 'shape', c: '#000000', w: 1, p: shapePoints('rect', a, a, b, b), ...(f && { f }) });
+  const word = { ...stroke([[45, 45], [55, 50]]), i: 'w' }, items = [word, box('big', 0, 100), box('small', 40, 60)];
+  const one = fillAt(items, 50, 52, '#ff0000');
+  assert.deepEqual(one.map(it => it.i), ['small', 'w', 'big']);
+  const two = fillAt(one, 10, 10, '#00ff00');
+  assert.deepEqual(two.map(it => [it.i, it.f]), [['big', '#00ff00'], ['small', '#ff0000'], ['w', undefined]]);
+  assert.equal(fillAt(two, 10, 10, '#00ff00').find(it => it.i === 'big').f, undefined);
+  assert.equal(fillAt(items, 300, 300, '#ff0000'), null);
+  assert.equal(fillAt([{ ...box('l', 0, 100), p: shapePoints('line', 0, 0, 100, 100) }], 50, 50, '#ff0000'), null);
+});
+
+test('numeri scritti all\'italiana e tacche tonde', () => {
+  assert.deepEqual(['1.250,5', '1.250', '12 %', '€ 30', '-3', '0.125', '2.5', '', 'abc', '1e400'].map(num), [1250.5, 1250, 12, 30, -3, 0.125, 2.5, null, null, null]);
+  assert.deepEqual(ticks(0, 21), [0, 10, 20, 30]);
+  for (const [a, b] of [[-9, 7], [5, 5], [0, 1e-9], [1e14, 1e14 + 0.01], [-1e14, 1e14]]) assert.ok(ticks(a, b).length >= 2 && ticks(a, b).every(Number.isFinite));
+});
+
+test('tabelle e grafici: segni validi dentro la cornice, anche con celle vuote, testi lunghi e serie mancanti', () => {
+  const r = [['', 'Entrate', 'Uscite'], ['Parolalunghissimasenzaspazi'.repeat(4), '1.200', '-3'], ['Feb', '', '7'], ['', '', '']];
+  for (const it of [...['table', 'bar', 'line', 'pie'].map(k => grid(k, r, { title: 'Titolo' })), grid('table', [['']]), grid('bar', [['']]), grid('pie', [['a'], ['b']]), grid('line', [['', 'x'], ['a', '5']])]) {
+    const marks = gridMarks(it, W), [x0, , x1] = frame(it);
+    assert.ok(marks.length, it.k);
+    for (const m of marks) {
+      if (m.d) assert.match(m.d, /^M[\d.\- MLQZ]+Z$/);
+      else assert.ok(Number.isFinite(m.x + m.y) && m.x >= x0 - 1 && m.x + W(m.v, m.s) <= x1 + 1, `${it.k}: ${m.v} ${m.x}`);
+    }
+  }
+  assert.ok(tableHeight(r, 400, 12, W) > tableHeight(r.slice(2), 400, 12, W));
+  const big = transform(grid('table', r), 10, 0, 2, 50, 50);
+  assert.equal(big.s, 24);
+  assert.equal(hitStroke(big, 60, 50, 5), false);
+});
+
+test('tabelle dal server: quelle malformate vengono scartate', () => {
+  const ok = grid('table', [['a', 'b'], ['c', 'd']]);
+  const bad = [{ k: 'x' }, { r: [['a'], ['b', 'c']] }, { r: [[1]] }, { r: [] }, { s: 0 }, { title: null }, { c: '#abc' }, { p: [1, 2, 0.5] }].map(e => ({ ...ok, ...e }));
+  assert.deepEqual(cleanPage({ bg: 'blank', items: [ok, ...bad, stroke([[1, 2]], { f: 'url(x)' })] }).items, [ok]);
+});
+
+test('export: tabella, grafico, riempimento e tratti nuovi finiscono nel PDF', async () => {
+  const items = [grid('table', [['Città', '😀'], ['a', '1']]), grid('pie', [['', 'v'], ['a', '1'], ['b', '2']]), stroke([[0, 0], [50, 50]], { t: 'pencil' }), stroke([[0, 0], [50, 50]], { d: 'dot' }),
+    { i: 's', t: 'shape', c: '#000000', w: 2, f: '#ffcc00', p: shapePoints('star', 10, 10, 90, 90) }];
+  const { PDFDocument } = await import('../vendor/pdf-lib.esm.min.js');
+  assert.equal((await PDFDocument.load(await (await exportPdf([{ bg: 'blank', w: 595, h: 842, items }], () => null)).arrayBuffer())).getPageCount(), 1);
+});
