@@ -512,7 +512,7 @@ async function saveToDrive() {
     const { errors } = await drive.save(null, forDrive);
     if (errors.length) toast(`${s.label}: ${errors[0]}`, 6000);
   } catch (err) {
-    if (!driveWarned) toast(`${s.label}: ${err.message}. Apri "Archivio" per ricollegarlo.`, 6000);
+    if (!driveWarned) toast(`${s.label}: ${err.message}. Ricollegalo da Impostazioni.`, 6000);
     driveWarned = true;
   }
 }
@@ -537,8 +537,6 @@ async function refreshDrive(msg = '') {
   } catch (err) { $('#drive-status').textContent = `${s.label}: ${err.message}`; }
 }
 
-$('#btn-drive').hidden = !drive.available().length;
-$('#btn-drive').onclick = () => { $('#dlg-drive').showModal(); refreshDrive(); };
 $('#drive-close').onclick = () => $('#dlg-drive').close();
 $('#drive-connect').onclick = async e => {
   const kind = e.target.dataset.kind;
@@ -638,6 +636,85 @@ $('#acct-form').addEventListener('submit', async e => {
     refreshAcct(AUTH_ERRORS[err.code] || err.message);
   }
 });
+
+// ---------- impostazioni ----------
+
+const count = (n, one, many) => `${n.toLocaleString('it-IT')} ${n === 1 ? one : many}`;
+const size = mb => (mb >= 1000 ? `${(mb / 1024).toLocaleString('it-IT', { maximumFractionDigits: 2 })} GB` : `${Number(mb).toLocaleString('it-IT', { maximumFractionDigits: 1 })} MB`);
+const when = ms => new Date(ms).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
+
+// Nell'app iPad versione e build vengono da Apple; sul sito dal nome della cache, che cambia a ogni pubblicazione.
+async function version() {
+  if (isNative) {
+    const v = await window.Capacitor.nativePromise('Quaderno', 'appInfo', {});
+    return `App ${v.version}, build ${v.build}`;
+  }
+  const v = Math.max(...(await caches.keys()).map(k => +k.match(/^quaderno-v(\d+)$/)?.[1] || 0));
+  return v > 0 ? `Sito, versione ${v}` : 'Sito';
+}
+
+async function refreshSettings() {
+  const put = (id, t) => { $(id).textContent = t; };
+  const u = await sync.user().catch(() => null), s = sync.status, synced = +localStorage.getItem('gn-synced');
+  put('#set-acct', u ? u.email : 'Nessun account collegato');
+  put('#set-status', STATUS[s.s] + (s.msg ? ': ' + s.msg : '') + (u && synced ? `. Ultima sincronizzazione completa: ${when(synced)}` : ''));
+  put('#set-acct-btn', u ? 'Gestisci' : 'Accedi');
+  $('#set-sync').checked = sync.syncOn();
+  $('#set-files').checked = sync.filesOn();
+  $('#set-files').disabled = !sync.syncOn();
+  $('#set-now').disabled = !u || !sync.syncOn() || s.s === 'syncing';
+  const w = await sync.pending();
+  put('#set-pending', w.notebooks + w.pages + w.files
+    ? [w.notebooks && count(w.notebooks, 'quaderno', 'quaderni'), w.pages && count(w.pages, 'pagina', 'pagine'), w.files && count(w.files, 'file', 'file')].filter(Boolean).join(', ')
+    : 'Niente');
+}
+
+// Dati che non cambiano a ogni giro di sincronizzazione: si leggono all'apertura.
+async function refreshInfo() {
+  const put = (id, p) => { $(id).textContent = '…'; p.then(t => { $(id).textContent = t; }, () => { $(id).textContent = 'Non disponibile'; }); };
+  put('#set-version', version());
+  put('#set-drive', drive.status().then(d => (!d ? 'Non collegata. Puoi salvarla nel tuo ' + drive.available().map(a => a.label).join(' o ') + '.'
+    : d.expired ? `Accesso a ${d.label} scaduto: ricollegalo.` : `${d.label}${d.last ? ', ultimo salvataggio ' + when(d.last) : ', ancora nessun salvataggio'}`)));
+  put('#set-local', (async () => {
+    const nbs = await activeNotebooks(), ids = new Set(nbs.map(n => n.id));
+    const pages = (await db.all('pages')).filter(p => !p.deleted && ids.has(p.nb)).length, used = (await navigator.storage?.estimate?.())?.usage;
+    return `${count(nbs.length, 'quaderno', 'quaderni')}, ${count(pages, 'pagina', 'pagine')}${used ? ', circa ' + size(used / 1048576) : ''}`;
+  })());
+  put('#set-cloud', sync.usage().then(c => (c ? `File: ${size(c.files_mb)} su ${size(c.files_max)}. Note: ${size(c.notes_mb)} su ${size(c.notes_max)}.`
+    : navigator.onLine ? 'Accedi per vederlo.' : 'Sei offline.')));
+}
+
+$('#btn-settings').onclick = () => { refreshSettings(); refreshInfo(); $('#dlg-settings').showModal(); };
+$('#set-close').onclick = () => $('#dlg-settings').close();
+$('#set-acct-btn').onclick = () => $('#btn-account').click();
+$('#set-drive-btn').onclick = () => { $('#dlg-drive').showModal(); refreshDrive(); };
+for (const d of ['#dlg-account', '#dlg-drive']) $(d).addEventListener('close', () => { if ($('#dlg-settings').open) { refreshSettings(); refreshInfo(); } });
+sync.on(type => { if (type === 'status' && $('#dlg-settings').open) refreshSettings(); });
+for (const [id, key] of [['#set-sync', 'gn-sync'], ['#set-files', 'gn-sync-files']]) {
+  $(id).onchange = e => { localStorage.setItem(key, e.target.checked ? 'on' : 'off'); refreshSettings(); sync.schedule(0); };
+}
+$('#set-now').onclick = async () => { await sync.syncNow(); refreshInfo(); };
+$('#set-copy').onclick = async () => {
+  const text = [`GrafiteNote: ${$('#set-version').textContent}`, `Dispositivo: ${DEVICE}, ${navigator.userAgent}`,
+    `Sincronizzazione: ${$('#set-status').textContent}`, `Cloud: quaderni ${sync.syncOn() ? 'sì' : 'no'}, file ${sync.filesOn() ? 'sì' : 'no'}`,
+    `Da caricare: ${$('#set-pending').textContent}`, `Archivio: ${$('#set-drive').textContent}`,
+    `Sul dispositivo: ${$('#set-local').textContent}`, `Nel cloud: ${$('#set-cloud').textContent}`].join('\n');
+  navigator.clipboard.writeText(text).then(() => $('#set-copy').textContent = 'Copiato', () => $('#set-copy').textContent = 'Non riuscito');
+  setTimeout(() => { $('#set-copy').textContent = 'Copia'; }, 2500);
+};
+$('#set-update').hidden = isNative || !('serviceWorker' in navigator);
+$('#set-update').onclick = async () => {
+  const b = $('#set-update'), say = t => { b.textContent = t; };
+  say('Controllo…');
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    await reg.update();
+    const next = reg.installing || reg.waiting;
+    if (!next) return say('Già aggiornata');
+    say('Aggiorno…');
+    next.addEventListener('statechange', () => { if (next.state === 'activated') location.reload(); if (next.state === 'redundant') say('Riprova'); });
+  } catch { say('Riprova'); }
+};
 
 // ---------- avvio ----------
 

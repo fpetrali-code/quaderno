@@ -30,6 +30,7 @@ Costi: zero. Il codice gira su un hosting statico gratuito (GitHub Pages o Cloud
 - Forme a mano: disegna una linea, un rettangolo o un'ellisse e tieni ferma la penna mezzo secondo, si raddrizza
 - Audio collegato agli appunti: se scrivi mentre registri, seleziona il tratto con il lazo e "Ascolta" fa partire l'audio da quel momento
 - "Chiedi all'AI" con Claude, ChatGPT o Gemini (pulsante a stella)
+- Impostazioni: account, cosa salvare nel cloud, file ancora da caricare, archivio esterno, spazio usato, versione, copia dei dati per l'assistenza
 - Annulla e ripeti (anche con tocco a due e tre dita), zoom con due dita
 - Sync automatica tra dispositivi: dopo ogni modifica gli altri tuoi dispositivi vengono avvisati subito, con un controllo ogni 15 secondi
 
@@ -101,7 +102,7 @@ Per far leggere e scrivere i quaderni direttamente all'AI, dal computer, c'è il
 
 ## Archivio esterno (Google Drive, OneDrive)
 
-Dalla libreria, "Archivio" collega l'account e salva i quaderni quando torni alla libreria. "Apri copia" ne riapre uno come quaderno nuovo. La sincronizzazione tra dispositivi resta su Supabase: l'archivio è una seconda copia, non viene riletto da solo. L'app vede solo i file che ha creato lei e non cancella mai niente dal drive. iCloud non permette l'accesso con account alle app di altri: su iPad si usa da "Importa" ed "Esporta", scegliendo iCloud Drive in File.
+Da Impostazioni, "Archivio esterno" collega l'account e salva i quaderni quando torni alla libreria. "Apri copia" ne riapre uno come quaderno nuovo. La sincronizzazione tra dispositivi resta su Supabase: l'archivio è una seconda copia, non viene riletto da solo. L'app vede solo i file che ha creato lei e non cancella mai niente dal drive. iCloud non permette l'accesso con account alle app di altri: su iPad si usa da "Importa" ed "Esporta", scegliendo iCloud Drive in File.
 
 Il pulsante compare quando in `config.js` ci sono gli ID delle app registrate (gratis, sono pubblici e non segreti; **non** inserire mai un "client secret"):
 

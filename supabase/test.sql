@@ -74,6 +74,7 @@ reset role;
 insert into storage.objects (bucket_id, name, metadata) values ('pdf', '00000000-0000-4000-8000-00000000000b/pieno', '{"size": 209715200}');
 set local role authenticated;
 select pg_temp.sono('00000000-0000-4000-8000-00000000000b');
+select pg_temp.verifica((select files_mb >= 200 and files_max = 200 from my_usage()), 'spazio usato');
 select pg_temp.verifica(pg_temp.negato($$insert into storage.objects (bucket_id, name) values ('pdf', '00000000-0000-4000-8000-00000000000b/altro')$$), 'limite di spazio per i file');
 reset role;
 select 'regole ok' as esito;

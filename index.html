@@ -30,7 +30,7 @@
     <button id="btn-new" class="primary">Nuovo</button>
     <button id="btn-new-folder">Nuova cartella</button>
     <button id="btn-import" title="PDF, immagini, Word, PowerPoint, quaderni o backup di GoodNotes, copie di GrafiteNote">Importa</button>
-    <button id="btn-drive" hidden>Archivio</button>
+    <button id="btn-settings">Impostazioni</button>
     <button id="btn-account"><span class="dot" data-s="off"></span><span id="acct-label">Accedi</span></button>
   </header>
   <ul id="invites" aria-label="Inviti"></ul>
@@ -147,6 +147,34 @@
       <button id="acct-in" value="in" class="primary">Accedi</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="dlg-settings">
+  <h2>Impostazioni</h2>
+  <h3>Account e sincronizzazione</h3>
+  <ul class="rows">
+    <li><span class="f-name"><b id="set-acct"></b><small id="set-status" aria-live="polite"></small></span><button id="set-acct-btn"></button></li>
+    <li><label class="f-name" for="set-sync">Salva i quaderni nel cloud<small>Li ritrovi su iPad, Mac e PC con lo stesso account.</small></label><input type="checkbox" id="set-sync"></li>
+    <li><label class="f-name" for="set-files">Salva nel cloud anche i file<small>PDF, registrazioni e allegati. Se spento, sugli altri dispositivi quelli nuovi mancano.</small></label><input type="checkbox" id="set-files"></li>
+    <li><span class="f-name">Da caricare<small id="set-pending"></small></span><button id="set-now">Sincronizza ora</button></li>
+  </ul>
+  <h3>Archivio esterno</h3>
+  <ul class="rows">
+    <li><span class="f-name">Seconda copia dei quaderni<small id="set-drive"></small></span><button id="set-drive-btn">Scegli</button></li>
+  </ul>
+  <h3>Spazio</h3>
+  <ul class="rows">
+    <li><span class="f-name">Su questo dispositivo<small id="set-local"></small></span></li>
+    <li><span class="f-name">Nel cloud<small id="set-cloud"></small></span></li>
+  </ul>
+  <h3>Informazioni</h3>
+  <ul class="rows">
+    <li><span class="f-name">Versione<small id="set-version"></small></span><button id="set-update" hidden>Cerca aggiornamenti</button></li>
+    <li><span class="f-name">Dove stanno le note<small>Sempre sul dispositivo. Se il cloud è acceso, anche sui server Supabase in Irlanda. Se colleghi l'archivio, anche nel tuo drive.</small></span></li>
+    <li><span class="f-name">Guida<small>Funzioni e istruzioni</small></span><a href="https://github.com/fpetrali-code/quaderno#readme" target="_blank" rel="noopener">Apri</a></li>
+    <li><span class="f-name">Assistenza<small>Copia versione, stato ed errori, senza email né note</small></span><button id="set-copy">Copia</button></li>
+  </ul>
+  <div class="actions"><button id="set-close" class="primary">Chiudi</button></div>
 </dialog>
 
 <dialog id="dlg-drive">

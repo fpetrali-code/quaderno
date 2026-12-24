@@ -61,6 +61,7 @@ public class QuadernoPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "QuadernoPlugin"
     public let jsName = "Quaderno"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "appInfo", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "webAuth", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "handoff", returnType: CAPPluginReturnPromise),
@@ -72,6 +73,12 @@ public class QuadernoPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "ask", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "translate", returnType: CAPPluginReturnPromise)
     ]
+
+    // Versione e build, per le Impostazioni.
+    @objc func appInfo(_ call: CAPPluginCall) {
+        let info = Bundle.main.infoDictionary
+        call.resolve(["version": info?["CFBundleShortVersionString"] as? String ?? "?", "build": info?["CFBundleVersion"] as? String ?? "?"])
+    }
 
     @objc func share(_ call: CAPPluginCall) {
         guard let base64 = call.getString("data"), let data = Data(base64Encoded: base64) else {

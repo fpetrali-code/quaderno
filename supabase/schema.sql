@@ -238,6 +238,20 @@ $$;
 revoke execute on function public.files_left(text) from public, anon;
 grant execute on function public.files_left(text) to authenticated;
 
+-- Spazio usato da chi chiama e suo massimo, per le Impostazioni dell'app.
+-- shortcut: 500 e 1024 MB sono il piano gratuito intero, diviso tra tutti gli account; alzali se passi a pagamento.
+create or replace function public.my_usage() returns table (notes_mb numeric, notes_max integer, files_mb numeric, files_max integer)
+language sql stable security definer set search_path = public as $$
+  select round(((select coalesce(sum(pg_column_size(n.*)), 0) from notebooks n where n.user_id = auth.uid())
+      + (select coalesce(sum(pg_column_size(p.*)), 0) from pages p where p.user_id = auth.uid())) / 1048576.0, 1),
+    least(coalesce((select q.notes_mb from quotas q where q.user_id = auth.uid()), 50), 500),
+    round((select coalesce(sum((o.metadata->>'size')::bigint), 0) from storage.objects o
+      where o.bucket_id = 'pdf' and (storage.foldername(o.name))[1] = auth.uid()::text) / 1048576.0, 1),
+    least(coalesce((select q.files_mb from quotas q where q.user_id = auth.uid()), 200), 1024);
+$$;
+revoke execute on function public.my_usage() from public, anon;
+grant execute on function public.my_usage() to authenticated;
+
 drop policy if exists "pdf: solo i propri file" on storage.objects;
 drop policy if exists "file: quaderni accessibili" on storage.objects;
 drop policy if exists "file: lettura" on storage.objects;

@@ -14,6 +14,10 @@ const emit = (type, data) => listeners.forEach(fn => fn(type, data));
 export let status = { s: 'off' };
 function setStatus(s, msg = '') { status = { s, msg }; emit('status', status); }
 
+// Scelte di questo dispositivo, nelle Impostazioni.
+export const syncOn = () => localStorage.getItem('gn-sync') !== 'off';
+export const filesOn = () => localStorage.getItem('gn-sync-files') !== 'off';
+
 export const configured = () => !!(CONFIG.supabaseUrl && CONFIG.supabaseKey);
 
 export function client() {
@@ -76,7 +80,7 @@ async function listen(c, u) {
 
 // Ultimo punto aperto, nei dati dell'account: { nb, page, dev, name, at }.
 export async function setPlace(place) {
-  if (navigator.onLine && await user()) await client().auth.updateUser({ data: { place } });
+  if (syncOn() && navigator.onLine && await user()) await client().auth.updateUser({ data: { place } });
 }
 export async function getPlace() {
   if (!navigator.onLine || !await user()) return null;
@@ -86,7 +90,7 @@ export async function getPlace() {
 // Testo letto dalla scrittura a mano: va sul server solo se la pagina è ancora quella letta, senza riscrivere i tratti.
 export async function saveText(p, txt) {
   const c = client();
-  if (c && p.updated_at && await user()) {
+  if (c && syncOn() && p.updated_at && await user()) {
     const { data, error } = await c.from('pages').update({ txt }).eq('id', p.id).eq('updated_at', p.updated_at).select('updated_at');
     if (error) throw error;
     if (!data.length) return;
@@ -115,7 +119,7 @@ export function schedule(ms = 2500) {
 async function run() {
   if (busy) { again = true; return; }
   const c = client();
-  if (!c) return setStatus('off');
+  if (!c || !syncOn()) return setStatus('off');
   if (!navigator.onLine) return setStatus('offline');
   const u = await user();
   if (!u) return setStatus('signedout');
@@ -129,7 +133,10 @@ async function run() {
     const changed = await pull(c);
     if (rowError) setStatus('error', 'il cloud ha rifiutato alcune pagine o quaderni, che restano su questo dispositivo: ' + rowError);
     else if (fileError) setStatus('error', `quaderni aggiornati, ma alcuni file (audio, PDF, allegati) restano solo su questo dispositivo: ${fileError}`);
-    else setStatus('ok');
+    else {
+      localStorage.setItem('gn-synced', Date.now());
+      setStatus('ok');
+    }
     if (changed.length) emit('pulled', changed);
   } catch (e) {
     console.error(e);
@@ -153,6 +160,7 @@ const RETRY_FILES_MS = 10 * 60 * 1000;
 let filesBlockedUntil = 0, fileError = '';
 
 async function pushFiles(c, u) {
+  if (!filesOn()) { fileError = ''; return; } // restano in coda
   if (Date.now() < filesBlockedUntil) return;
   fileError = '';
   try {
@@ -260,6 +268,22 @@ export const fetchPdf = n => download(u => `${n.owner || u.id}/${n.id}.pdf`, n.i
 export const fetchFile = (n, fid) => download(u => `${n.owner || u.id}/${n.id}/${fid}`, fid);
 
 export async function syncNow() { clearTimeout(timer); filesBlockedUntil = 0; await run(); }
+
+// Cosa manca ancora nel cloud.
+export async function pending() {
+  const [nbs, pages, keys] = await Promise.all([db.all('notebooks'), db.all('pages'), db.keys('files')]);
+  return {
+    notebooks: nbs.filter(n => n.dirty).length, pages: pages.filter(p => p.dirty).length,
+    files: nbs.filter(n => n.pdfPending && !n.deleted).length + keys.filter(k => String(k).startsWith('up:')).length,
+  };
+}
+// Spazio usato nel cloud: { notes_mb, notes_max, files_mb, files_max }.
+export async function usage() {
+  if (!navigator.onLine || !await user()) return null;
+  const { data, error } = await client().rpc('my_usage');
+  if (error) throw error;
+  return data[0];
+}
 
 export async function shareNotebook(nbId, email) {
   const { error } = await client().rpc('share_notebook', { nb_id: nbId, target_email: email });
