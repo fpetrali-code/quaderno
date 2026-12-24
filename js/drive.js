@@ -4,7 +4,7 @@
 import { CONFIG } from '../config.js';
 import * as db from './db.js';
 import { isNative, safeName } from './ui.js';
-import { notYetSaved } from './backup.js';
+import { notYetSaved, copyTag } from './backup.js';
 import { icloud, check as checkIcloud } from './icloud.js';
 
 const SITE = () => new URL('oauth.html', document.baseURI).href;
@@ -196,7 +196,16 @@ export const read = async f => (await service()).read(f);
 
 // ---------- salvataggio ----------
 
-const tail = (n, ext) => ` [${n.id.slice(0, 8)}].${ext}`; // riconosce il file anche se il quaderno cambia nome
+// Quaderni ripristinati: { id: chiave della copia }. Resta anche se scolleghi il servizio.
+export const restoredNames = async () => (await db.get('meta', 'restored')) || {};
+
+// Il quaderno viene da questa copia: il prossimo salvataggio aggiorna quel file, e solo se cambia qualcosa.
+export async function adopt(id, key, text) {
+  await db.put('meta', { ...await restoredNames(), [id]: key }, 'restored');
+  const d = await load();
+  if (d) await patch({ saved: { ...d.saved, [id]: await hash(text) } });
+}
+
 const hash = async s => b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
 
 // Segna un quaderno aperto: si salva quando si torna alla libreria, o alla prossima apertura dell'app.
@@ -217,7 +226,8 @@ let running = null;
 // onProgress({ done, total }) a ogni quaderno. L'ultimo errore resta nello stato finché un salvataggio non riesce del tutto.
 export function save(ids, make, onProgress = () => {}) {
   return (running = (running || Promise.resolve()).catch(() => {}).then(async () => {
-    const s = await service(), errors = [];
+    const s = await service(), errors = [], names = await restoredNames();
+    const tail = (n, ext) => ` [${copyTag(n.id, names)}].${ext}`; // riconosce il file anche se il quaderno cambia nome
     let there = ids && await s.list(), saved = 0; // a richiesta si controlla anche che i file ci siano ancora
     const queue = ids ?? (await load()).pending;
     for (const [i, id] of queue.entries()) {

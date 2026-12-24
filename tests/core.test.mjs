@@ -10,7 +10,7 @@ import { exportPdf } from '../js/pdfdoc.js';
 import { readGoodnotes, toItem } from '../js/goodnotes.js';
 import { zip, packNotebook, unpackNotebook } from '../js/archive.js';
 import { folderNames, checkFolderName, SHARED, MAX_NAME } from '../js/folders.js';
-import { notYetSaved, backupSummary } from '../js/backup.js';
+import { notYetSaved, backupSummary, planRestore, copyTag, copyKey } from '../js/backup.js';
 
 const stroke = (pts, extra = {}) => ({ i: 'a', t: 'pen', c: '#1f2937', w: 2, p: pts.flatMap(([x, y]) => [x, y, 0.5]), ...extra });
 
@@ -412,4 +412,19 @@ test('backup: lo stato dice ultimo salvataggio, coda ed errori', () => {
   assert.equal(backupSummary({ ...state, last: '24/12', pending: 2, error: 'spazio finito.' }, null, date), 'Ultimo salvataggio: il 24/12. Da salvare: 2 quaderni. Ultimo errore: spazio finito.');
   assert.equal(backupSummary({ ...state, pending: 1 }, { done: 3, total: 9 }, date), 'Salvo 3 di 9…');
   assert.match(backupSummary({ ...state, expired: true }, null, date), /scaduto/);
+});
+
+test('ripristino: solo le copie che mancano, mai quelle presenti o eliminate', () => {
+  const file = tag => ({ name: `Note [${tag}].grafitenote` }), names = { 'dddddddd-1': 'cccccccc' };
+  const known = [{ id: 'aaaaaaaa-1' }, { id: 'bbbbbbbb-1', deleted: true }, { id: 'dddddddd-1' }];
+  const { todo, present, deleted } = planRestore([...['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'eeeeeeee'].map(file), { name: 'a mano.grafitenote' }], known, names);
+  assert.deepEqual(todo.map(f => copyKey(f.name)), ['eeeeeeee', 'a mano.grafitenote']);
+  assert.deepEqual(present.map(f => copyKey(f.name)), ['aaaaaaaa', 'cccccccc']);
+  assert.deepEqual(deleted.map(f => copyKey(f.name)), ['bbbbbbbb']);
+});
+
+test('ripristino: il backup continua sul file da cui viene il quaderno', () => {
+  assert.equal(copyTag('dddddddd-1', { 'dddddddd-1': 'cccccccc' }), 'cccccccc');
+  assert.equal(copyTag('dddddddd-1', { 'dddddddd-1': 'a mano.grafitenote' }), 'dddddddd');
+  assert.equal(copyTag('dddddddd-1', {}), 'dddddddd');
 });
