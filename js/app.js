@@ -9,6 +9,7 @@ import { readGoodnotes, toItem } from './goodnotes.js';
 import { $, esc, menu, toast, paperPicker, deliverFile, safeName, isNative } from './ui.js';
 import { describe, packNotebook, unpackNotebook } from './archive.js';
 import * as drive from './drive.js';
+import { backupSummary } from './backup.js';
 import { SHARED, folderNames, checkFolderName } from './folders.js';
 
 let folder = '', me = null; // me = id dell'utente collegato
@@ -319,6 +320,7 @@ async function importFiles(files) {
   if (count.audio) toast(`${done}, con ${count.audio === 1 ? '1 registrazione' : count.audio + ' registrazioni'}: aprile dalla graffetta nel quaderno`, 8000);
   else toast(done, 2500);
   if (errors.length) alert('Da controllare:\n\n' + errors.join('\n')); // resta finché non lo leggi, a differenza del toast
+  if (ids.length > 1) saveToDrive(); // con uno solo si apre, e si salva tornando alla libreria
   if (ids.length === 1) location.hash = '#/nb/' + ids[0];
   else renderLib();
 }
@@ -486,7 +488,7 @@ async function indexInk() {
   } catch (err) { console.warn('lettura della scrittura', err); } finally { indexing = false; }
 }
 
-// ---------- archivio esterno (Google Drive, OneDrive) ----------
+// ---------- backup (Google Drive, OneDrive) ----------
 
 const packed = (n, pages) => packNotebook(n, pages, key => editor.blobOf(n, key));
 
@@ -504,12 +506,26 @@ async function forDrive(id) {
   return { n, text: describe(n, pages), files: async () => [['grafitenote', await packed(n, pages)], ['pdf', await editor.pdfOf(n, pages)]] };
 }
 
+// Salva mostrando l'avanzamento nelle Impostazioni. ids = null: solo i quaderni in coda.
+let backupProgress = null;
+async function runBackup(ids) {
+  try {
+    return await drive.save(ids, forDrive, p => { backupProgress = p; refreshBackup(); });
+  } finally {
+    backupProgress = null;
+    refreshBackup();
+  }
+}
+
 let driveWarned = false;
 async function saveToDrive() {
+  if (!await drive.status() || !navigator.onLine) return;
+  me = (await sync.user().catch(() => null))?.id || null;
+  await drive.queueNew((await activeNotebooks()).filter(n => !theirs(n)).map(n => n.id));
   const s = await drive.status();
-  if (!s?.pending || !navigator.onLine) return;
+  if (!s.pending) return;
   try {
-    const { errors } = await drive.save(null, forDrive);
+    const { errors } = await runBackup(null);
     if (errors.length) toast(`${s.label}: ${errors[0]}`, 6000);
   } catch (err) {
     if (!driveWarned) toast(`${s.label}: ${err.message}. Ricollegalo da Impostazioni.`, 6000);
@@ -521,7 +537,7 @@ let driveFiles = [];
 async function refreshDrive(msg = '') {
   const s = await drive.status(), on = s && !s.expired;
   $('#drive-status').textContent = msg || (!s
-    ? 'Collega il tuo account: GrafiteNote crea una sua cartella e ci salva ogni quaderno in PDF e in copia modificabile. Non vede gli altri tuoi file.'
+    ? 'Scegli dove salvare: GrafiteNote crea una sua cartella e ci mette ogni quaderno in PDF e in copia modificabile. Non vede gli altri tuoi file.'
     : s.expired ? `L'accesso a ${s.label} è scaduto: ricollegalo per continuare a salvare.`
       : `Collegato a ${s.label}. I quaderni si salvano quando torni alla libreria.${s.last ? ' Ultimo salvataggio: ' + new Date(s.last).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) + '.' : ''}`);
   $('#drive-connect').innerHTML = drive.available().filter(a => !on && (!s || a.kind === s.kind))
@@ -541,24 +557,32 @@ $('#drive-close').onclick = () => $('#dlg-drive').close();
 $('#drive-connect').onclick = async e => {
   const kind = e.target.dataset.kind;
   if (!kind) return;
+  connectBackup(kind, t => { $('#drive-status').textContent = t; }, refreshDrive);
+};
+// Il primo salvataggio parte da solo: chi collega un servizio si aspetta che i quaderni ci finiscano.
+async function connectBackup(kind, say, done) {
   try {
-    const wait = drive.connect(kind);
-    $('#drive-status').textContent = 'Completa l\'accesso nella finestra che si è aperta…';
+    const wait = drive.connect(kind); // apre la finestra: prima non ci devono essere attese
+    say('Completa l\'accesso nella finestra che si è aperta…');
     await wait;
     driveWarned = false;
-    await refreshDrive();
-  } catch (err) { refreshDrive('Collegamento non riuscito: ' + err.message); }
-};
+    await done();
+    saveToDrive();
+  } catch (err) { await done('Collegamento non riuscito: ' + err.message); }
+}
+// Il backup non deve dipendere dalla sincronizzazione, che può essere lenta o bloccata.
+const SYNC_BEFORE_BACKUP_MS = 15000;
 $('#drive-save').onclick = async () => {
   $('#drive-status').textContent = 'Salvo i quaderni…';
   try {
-    await sync.syncNow(); // prima le novità degli altri dispositivi, per non archiviare una versione vecchia
-    const { saved, errors } = await drive.save((await activeNotebooks()).map(n => n.id), forDrive);
+    // prima le novità degli altri dispositivi, per non salvare una versione vecchia
+    await Promise.race([sync.syncNow(), new Promise(r => setTimeout(r, SYNC_BEFORE_BACKUP_MS))]);
+    const { saved, errors } = await runBackup((await activeNotebooks()).map(n => n.id));
     await refreshDrive([saved === 1 ? '1 quaderno salvato.' : saved ? `${saved} quaderni salvati.` : errors.length ? '' : 'Era già tutto aggiornato.', ...errors].filter(Boolean).join(' '));
   } catch (err) { refreshDrive('Salvataggio non riuscito: ' + err.message); }
 };
 $('#drive-off').onclick = async () => {
-  if (!confirm('Scollegare l\'archivio? I file già salvati restano nel tuo account.')) return;
+  if (!confirm('Scollegare il backup? I file già salvati restano nel tuo account.')) return;
   await drive.disconnect();
   refreshDrive();
 };
@@ -673,8 +697,7 @@ async function refreshSettings() {
 async function refreshInfo() {
   const put = (id, p) => { $(id).textContent = '…'; p.then(t => { $(id).textContent = t; }, () => { $(id).textContent = 'Non disponibile'; }); };
   put('#set-version', version());
-  put('#set-drive', drive.status().then(d => (!d ? 'Non collegata. Puoi salvarla nel tuo ' + drive.available().map(a => a.label).join(' o ') + '.'
-    : d.expired ? `Accesso a ${d.label} scaduto: ricollegalo.` : `${d.label}${d.last ? ', ultimo salvataggio ' + when(d.last) : ', ancora nessun salvataggio'}`)));
+  refreshBackup();
   put('#set-local', (async () => {
     const nbs = await activeNotebooks(), ids = new Set(nbs.map(n => n.id));
     const pages = (await db.all('pages')).filter(p => !p.deleted && ids.has(p.nb)).length, used = (await navigator.storage?.estimate?.())?.usage;
@@ -684,10 +707,29 @@ async function refreshInfo() {
     : navigator.onLine ? 'Accedi per vederlo.' : 'Sei offline.')));
 }
 
+// Una riga per servizio. Se ne usa uno alla volta: collegarne un altro sposta lì i prossimi salvataggi.
+let backupStatus = null;
+async function refreshBackup(msg = '') {
+  backupStatus = await drive.status();
+  $('#set-backup').innerHTML = drive.available().map(a => {
+    const used = backupStatus?.kind === a.kind;
+    const label = !used ? 'Collega' : backupStatus.expired ? 'Ricollega' : 'Gestisci';
+    return `<li><span class="f-name">${esc(a.label)}<small>${esc(used ? backupSummary(backupStatus, backupProgress, when) : a.about)}</small></span><button data-kind="${a.kind}" aria-label="${label} ${esc(a.label)}">${label}</button></li>`;
+  }).join('') || '<li><span class="f-name">Nessun servizio disponibile in questa versione</span></li>';
+  $('#set-backup-msg').textContent = msg;
+  $('#set-backup-msg').hidden = !msg;
+}
+$('#set-backup').onclick = e => {
+  const kind = e.target.dataset.kind, current = backupStatus;
+  if (!kind) return;
+  if (current?.kind === kind && !current.expired) { $('#dlg-drive').showModal(); refreshDrive(); return; }
+  if (current && current.kind !== kind && !confirm(`Spostare il backup da ${current.label} a un altro servizio? I file già salvati in ${current.label} restano lì.`)) return;
+  connectBackup(kind, refreshBackup, refreshBackup);
+};
+
 $('#btn-settings').onclick = () => { refreshSettings(); refreshInfo(); $('#dlg-settings').showModal(); };
 $('#set-close').onclick = () => $('#dlg-settings').close();
 $('#set-acct-btn').onclick = () => $('#btn-account').click();
-$('#set-drive-btn').onclick = () => { $('#dlg-drive').showModal(); refreshDrive(); };
 for (const d of ['#dlg-account', '#dlg-drive']) $(d).addEventListener('close', () => { if ($('#dlg-settings').open) { refreshSettings(); refreshInfo(); } });
 sync.on(type => { if (type === 'status' && $('#dlg-settings').open) refreshSettings(); });
 for (const [id, key] of [['#set-sync', 'gn-sync'], ['#set-files', 'gn-sync-files']]) {
@@ -697,7 +739,7 @@ $('#set-now').onclick = async () => { await sync.syncNow(); refreshInfo(); };
 $('#set-copy').onclick = async () => {
   const text = [`GrafiteNote: ${$('#set-version').textContent}`, `Dispositivo: ${DEVICE}, ${navigator.userAgent}`,
     `Sincronizzazione: ${$('#set-status').textContent}`, `Cloud: quaderni ${sync.syncOn() ? 'sì' : 'no'}, file ${sync.filesOn() ? 'sì' : 'no'}`,
-    `Da caricare: ${$('#set-pending').textContent}`, `Archivio: ${$('#set-drive').textContent}`,
+    `Da caricare: ${$('#set-pending').textContent}`, `Backup: ${backupStatus ? `${backupStatus.label}. ${backupSummary(backupStatus, backupProgress, when)}` : 'non collegato'}`,
     `Sul dispositivo: ${$('#set-local').textContent}`, `Nel cloud: ${$('#set-cloud').textContent}`].join('\n');
   navigator.clipboard.writeText(text).then(() => $('#set-copy').textContent = 'Copiato', () => $('#set-copy').textContent = 'Non riuscito');
   setTimeout(() => { $('#set-copy').textContent = 'Copia'; }, 2500);

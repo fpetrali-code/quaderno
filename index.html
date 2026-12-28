@@ -176,26 +176,27 @@
 
 <dialog id="dlg-settings">
   <h2>Impostazioni</h2>
-  <h3>Account e sincronizzazione</h3>
+  <h3>Sincronizza i dispositivi</h3>
+  <p class="hint">Per ritrovare gli stessi quaderni su iPad, Mac e PC accedi con lo stesso account GrafiteNote. Se usi un solo dispositivo non serve.</p>
   <ul class="rows">
     <li><span class="f-name"><b id="set-acct"></b><small id="set-status" aria-live="polite"></small></span><button id="set-acct-btn"></button></li>
     <li><label class="f-name" for="set-sync">Sincronizza i quaderni<small>Li ritrovi su iPad, Mac e PC con lo stesso account.</small></label><input type="checkbox" id="set-sync"></li>
     <li><label class="f-name" for="set-files">Sincronizza i file<small>PDF, registrazioni e allegati. Se spento, quelli nuovi restano solo su questo dispositivo.</small></label><input type="checkbox" id="set-files"></li>
     <li><span class="f-name">Da caricare<small id="set-pending"></small></span><button id="set-now">Sincronizza ora</button></li>
   </ul>
-  <h3>Archivio esterno</h3>
-  <ul class="rows">
-    <li><span class="f-name">Seconda copia dei quaderni<small id="set-drive"></small></span><button id="set-drive-btn">Scegli</button></li>
-  </ul>
+  <h3>Backup</h3>
+  <p class="hint">Una copia di sicurezza nel cloud che scegli tu. Non serve l'account GrafiteNote.</p>
+  <ul class="rows" id="set-backup"></ul>
+  <p class="hint" id="set-backup-msg" aria-live="polite" hidden></p>
   <h3>Spazio</h3>
   <ul class="rows">
     <li><span class="f-name">Su questo dispositivo<small id="set-local"></small></span></li>
-    <li><span class="f-name">Nel cloud<small id="set-cloud"></small></span></li>
+    <li><span class="f-name">Nel cloud della sincronizzazione<small id="set-cloud"></small></span></li>
   </ul>
   <h3>Informazioni</h3>
   <ul class="rows">
     <li><span class="f-name">Versione<small id="set-version"></small></span><button id="set-update" hidden>Cerca aggiornamenti</button></li>
-    <li><span class="f-name">Dove stanno le note<small>Sempre sul dispositivo. Se il cloud è acceso, anche sui server Supabase in Irlanda. Se colleghi l'archivio, anche nel tuo drive.</small></span></li>
+    <li><span class="f-name">Dove stanno le note<small>Sempre sul dispositivo. Con la sincronizzazione anche sui server Supabase in Irlanda, con il backup anche nel servizio che hai scelto.</small></span></li>
     <li><span class="f-name">Guida<small>Funzioni e istruzioni</small></span><a href="https://github.com/fpetrali-code/quaderno#readme" target="_blank" rel="noopener">Apri</a></li>
     <li><span class="f-name">Assistenza<small>Copia versione, stato ed errori, senza email né note</small></span><button id="set-copy">Copia</button></li>
   </ul>
@@ -203,7 +204,7 @@
 </dialog>
 
 <dialog id="dlg-drive">
-  <h2>Archivio esterno</h2>
+  <h2>Backup</h2>
   <p id="drive-status" aria-live="polite"></p>
   <div id="drive-connect" class="actions"></div>
   <ul id="drive-list"></ul>
