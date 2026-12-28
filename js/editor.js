@@ -90,7 +90,7 @@ async function loadPages() {
 
 // File del quaderno (PDF di origine, allegati, audio): dal dispositivo, altrimenti dal cloud.
 export async function blobOf(n, key) {
-  return (await db.get('files', key || n.id)) || (await (key ? sync.fetchFile(n, key) : sync.fetchPdf(n)).catch(() => null));
+  return (await db.get('files', key || n.id)) || (await sync.fetchFile(n, key).catch(() => null));
 }
 
 function docFor(p) {

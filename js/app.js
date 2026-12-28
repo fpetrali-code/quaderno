@@ -1,4 +1,4 @@
-// Libreria dei quaderni, cartelle, account e avvio dell'app.
+// Libreria dei quaderni, cartelle, impostazioni e avvio dell'app.
 import * as db from './db.js';
 import * as sync from './sync.js';
 import * as editor from './editor.js';
@@ -9,11 +9,10 @@ import { readGoodnotes, toItem } from './goodnotes.js';
 import { $, esc, menu, toast, paperPicker, deliverFile, safeName, isNative } from './ui.js';
 import { describe, packNotebook, unpackNotebook } from './archive.js';
 import * as drive from './drive.js';
-import { SHARED, folderNames, checkFolderName } from './folders.js';
+import { folderNames, checkFolderName } from './folders.js';
 
-let folder = '', me = null; // me = id dell'utente collegato
-const theirs = n => !!(n.owner && me && n.owner !== me);
-const folderOf = n => (theirs(n) ? SHARED : n.folder || '');
+let folder = '';
+const folderOf = n => n.folder || '';
 const folderHref = f => (f ? '#/f/' + encodeURIComponent(f) : '#');
 const COVERS = ['#232326', '#1f4d3f', '#6d1f2c', '#1d3557', '#7d6043', '#a34a2c', '#4b5563', '#4a2f52'];
 const cover = id => COVERS[Math.abs([...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0)) % COVERS.length];
@@ -24,7 +23,6 @@ async function route() {
     show('editor'); // prima di aprire: l'editor misura la larghezza disponibile
     if (await editor.openNotebook(m[1], m[2])) {
       // Indietro riporta alla cartella del quaderno, non all'inizio della libreria.
-      me = (await sync.user().catch(() => null))?.id || null;
       const n = await db.get('notebooks', m[1]);
       $('#ed-back').href = folderHref(n ? folderOf(n) : '');
       drive.touch(m[1]);
@@ -39,7 +37,6 @@ async function route() {
   renderLib();
   if (isNative) native('handoff').catch(() => {});
   refreshResume();
-  refreshInvites();
   setTimeout(indexInk, 4000);
   setTimeout(saveToDrive, 3000); // dopo che l'editor ha scritto le ultime modifiche
 }
@@ -74,7 +71,7 @@ async function createFolder() {
 
 // Passa i quaderni da una cartella a un'altra (rinomina o unione); se `to` è vuoto tornano nella libreria.
 async function replaceFolder(from, to) {
-  for (const n of (await activeNotebooks()).filter(x => !theirs(x) && x.folder === from)) {
+  for (const n of (await activeNotebooks()).filter(x => x.folder === from)) {
     await db.update('notebooks', n.id, cur => cur && { ...cur, folder: to, dirty: true, rev: (cur.rev || 0) + 1 });
   }
   const others = (await savedFolders()).filter(f => f !== from);
@@ -84,7 +81,7 @@ async function replaceFolder(from, to) {
 }
 
 async function mergeMenu(anchor, from) {
-  const targets = (await allFolders()).filter(f => f !== SHARED && f !== from);
+  const targets = (await allFolders()).filter(f => f !== from);
   if (!targets.length) return toast('Non ci sono altre cartelle a cui unirla');
   menu(anchor, targets.map(to => [esc(to), async () => {
     if (!confirm(`Spostare tutti i quaderni di "${from}" in "${to}"? La cartella "${from}" sparisce.`)) return;
@@ -102,7 +99,7 @@ function folderMenu(anchor, name) {
 }
 
 async function moveMenu(anchor, n) {
-  const targets = (await allFolders()).filter(f => f !== SHARED && f !== n.folder);
+  const targets = (await allFolders()).filter(f => f !== n.folder);
   const moveTo = async f => {
     await saveNb({ ...n, folder: f });
     toast(f ? `Spostato in "${f}"` : 'Spostato nella libreria');
@@ -126,7 +123,6 @@ async function searchPages(q) {
 let libTurn = 0;
 async function renderLib() {
   const turn = ++libTurn;
-  me = (await sync.user().catch(() => null))?.id || null;
   const q = $('#search').value.trim().toLowerCase();
   const all = (await db.all('notebooks')).filter(n => !n.deleted).sort((a, b) => (b.created || '').localeCompare(a.created || ''));
   const found = q.length > 2 ? await searchPages(q) : new Map();
@@ -141,7 +137,7 @@ async function renderLib() {
         const inside = all.filter(n => folderOf(n) === f), count = inside.length;
         return `<div class="card"><a class="folder" href="${folderHref(f)}" aria-label="Apri la cartella ${esc(f)}">${inside.slice(0, 4).map(n => `<i style="--c:${cover(n.id)}"></i>`).join('')}</a>
           <div class="meta"><b>${esc(f)}</b><small>${count} ${count === 1 ? 'quaderno' : 'quaderni'}</small></div>
-          ${f === SHARED ? '' : `<button class="more" data-folder="${esc(f)}" aria-label="Opzioni per la cartella ${esc(f)}">⋯</button>`}</div>`;
+          <button class="more" data-folder="${esc(f)}" aria-label="Opzioni per la cartella ${esc(f)}">⋯</button></div>`;
       }).join('');
     }
   }
@@ -176,7 +172,7 @@ async function createNotebook(title, { bg: paper, pc, holes }, [w, h]) {
 
 const titleOf = name => name.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '');
 
-async function importPdf(blob, title, fold = folder === SHARED ? '' : folder) {
+async function importPdf(blob, title, fold = folder) {
   const sizes = await pdfPageSizes(blob);
   const id = uid();
   const pages = sizes.map((s, i) => ({ id: uid(), nb: id, bg: 'pdf', pp: i, w: s.w, h: s.h, items: [], deleted: false, dirty: true, rev: 1 }));
@@ -194,12 +190,12 @@ async function importImages(files) {
   const id = uid(), pages = (await imagePages(files)).map(pg => ({ ...pg, id: uid(), nb: id, bg: 'blank', pp: null, deleted: false, dirty: true, rev: 1 }));
   const title = files.length === 1 ? titleOf(files[0].name) : 'Immagini ' + new Date().toLocaleDateString('it-IT');
   await db.putMany('pages', pages);
-  await db.put('notebooks', { id, title, folder: folder === SHARED ? '' : folder, paper: 'blank', pdf: false, pages: pages.map(p => p.id), created: new Date().toISOString(), deleted: false, dirty: true, rev: 1 });
+  await db.put('notebooks', { id, title, folder, paper: 'blank', pdf: false, pages: pages.map(p => p.id), created: new Date().toISOString(), deleted: false, dirty: true, rev: 1 });
   return id;
 }
 
 // Quaderno .goodnotes: tratti e testo restano modificabili, la carta o il PDF di sfondo arriva com'è.
-async function importGoodnotes(z, title, fold = folder === SHARED ? '' : folder) {
+async function importGoodnotes(z, title, fold = folder) {
   const { pages: src, skipped } = await readGoodnotes(z);
   const id = uid(), files = [], blobs = new Map(), atts = new Map(), used = new Set(), created = new Date().toISOString();
   const addFile = (blob, f) => { const fid = uid(); blobs.set(fid, blob); files.push({ id: fid, size: blob.size, created, ...f }); return fid; };
@@ -328,25 +324,14 @@ $('#grid').addEventListener('click', async e => {
   if (!b) return;
   if (b.dataset.folder) return folderMenu(b, b.dataset.folder);
   const n = await db.get('notebooks', b.dataset.id);
-  if (theirs(n)) {
-    return menu(b, [
-      ['Rinomina', () => { const t = prompt('Nuovo nome (cambia anche per chi lo ha condiviso)', n.title); if (t?.trim()) saveNb({ ...n, title: t.trim() }); }],
-      ['Esporta PDF', () => editor.exportNotebook(n).catch(err => toast('Export non riuscito: ' + err.message))],
-      ['Esci dalla condivisione', async () => {
-        if (!confirm(`Togliere "${n.title}" dai tuoi quaderni? Resta a chi lo ha condiviso.`)) return;
-        try { await sync.unshare(n.id, me); await sync.purgeLocal(n); renderLib(); } catch (err) { toast(err.message); }
-      }],
-    ]);
-  }
   menu(b, [
     ['Rinomina', () => { const t = prompt('Nuovo nome', n.title); if (t?.trim()) saveNb({ ...n, title: t.trim() }); }],
     ['Sposta in cartella…', () => moveMenu(b, n)],
     ['Esporta copia modificabile', () => exportCopy(n).catch(err => toast('Copia non riuscita: ' + err.message, 6000))],
-    ['Condividi…', () => openShare(n)],
     ['Esporta PDF', () => editor.exportNotebook(n).catch(err => toast('Export non riuscito: ' + err.message))],
     ['Elimina', async () => {
       if (!confirm(`Eliminare "${n.title}"? Sparisce anche dagli altri dispositivi.`)) return;
-      // shortcut: il PDF originale resta nello storage Supabase; da pulire a mano se lo spazio diventa un problema
+      // shortcut: PDF, audio e allegati restano su OneDrive in Apps/GrafiteNote/sync/file; da pulire se lo spazio diventa un problema
       for (const p of await db.pagesOf(n.id)) await db.put('pages', { ...p, items: [], deleted: true, dirty: true, rev: (p.rev || 0) + 1 });
       saveNb({ ...n, deleted: true });
     }],
@@ -361,64 +346,6 @@ $('#file-import').onchange = e => {
   e.target.value = '';
   if (fs.length) importFiles(fs);
 };
-
-// ---------- condivisione ----------
-
-let shareNb = null;
-async function openShare(n) {
-  if (!(await sync.user().catch(() => null))) return toast('Per condividere serve l\'accesso (pulsante Accedi)');
-  shareNb = n;
-  $('#sharenb-form').reset();
-  $('#sharenb-list').innerHTML = '';
-  $('#dlg-sharenb').showModal();
-  refreshShares();
-}
-
-async function refreshShares(msg = '') {
-  $('#sharenb-status').textContent = msg || `Chi riceve "${shareNb.title}" lo vede e lo modifica con il suo account GrafiteNote.`;
-  try {
-    const list = await sync.sharesOf(shareNb.id);
-    $('#sharenb-list').innerHTML = list.map(s => `<li>${esc(s.email)}${s.accepted ? '' : ' (in attesa)'} <button type="button" data-u="${s.user_id}">Togli</button></li>`).join('');
-  } catch (err) { if (!msg) $('#sharenb-status').textContent = err.message; }
-}
-
-$('#sharenb-list').addEventListener('click', async e => {
-  const u = e.target.dataset.u;
-  if (!u) return;
-  try { await sync.unshare(shareNb.id, u); refreshShares('Condivisione tolta.'); } catch (err) { refreshShares(err.message); }
-});
-
-$('#sharenb-form').addEventListener('submit', async e => {
-  if (e.submitter?.value === 'cancel') return;
-  e.preventDefault();
-  const email = String(new FormData(e.target).get('email')).trim();
-  $('#sharenb-status').textContent = 'Condivido…';
-  try {
-    await sync.syncNow(); // il quaderno deve essere già sul server
-    const cur = await db.get('notebooks', shareNb.id);
-    if (cur?.dirty || cur?.pdfPending) throw new Error('Il quaderno non è ancora sincronizzato: riprova tra qualche secondo.');
-    await sync.shareNotebook(shareNb.id, email);
-    e.target.reset();
-    refreshShares(`Invito mandato a ${email}: quando lo accetta trova il quaderno in "${SHARED}".`);
-  } catch (err) { refreshShares(err.message); }
-});
-
-// Un quaderno condiviso entra nella libreria solo dopo che lo accetti.
-async function refreshInvites() {
-  const list = await sync.invites().catch(err => { console.warn(err); return []; });
-  $('#invites').innerHTML = list.map(v => `<li><span><b>${esc(v.sender)}</b> vuole condividere con te "${esc(v.title)}"</span>
-    <button data-a="no" data-id="${esc(v.nb)}">Rifiuta</button><button data-a="ok" data-id="${esc(v.nb)}" class="primary">Accetta</button></li>`).join('');
-}
-$('#invites').addEventListener('click', async e => {
-  const { a, id } = e.target.dataset;
-  if (!a) return;
-  try {
-    if (a === 'ok') await sync.acceptInvite(id);
-    else await sync.unshare(id, (await sync.user()).id);
-    toast(a === 'ok' ? `Accettato: tra poco lo trovi in "${SHARED}"` : 'Invito rifiutato');
-  } catch (err) { toast(err.message, 6000); }
-  refreshInvites();
-});
 
 $('#btn-new-folder').onclick = async () => { if (await createFolder()) renderLib(); };
 
@@ -475,18 +402,17 @@ async function indexInk() {
   if (!isNative || indexing) return;
   indexing = true;
   try {
-    const signed = !!(await sync.user().catch(() => null));
     const live = new Set((await activeNotebooks()).map(n => n.id));
     const todo = (await db.all('pages')).filter(p => !p.deleted && p.txt == null && live.has(p.nb) && p.items.some(it => it.p && it.t !== 'shape')).map(p => p.id);
     for (const id of todo) {
       if ($('#lib').hidden || document.visibilityState !== 'visible') break;
       const p = await db.get('pages', id);
-      if (p && !(signed && p.dirty)) await sync.saveText(p, await editor.readInk(p));
+      if (p) await sync.saveText(p, await editor.readInk(p));
     }
   } catch (err) { console.warn('lettura della scrittura', err); } finally { indexing = false; }
 }
 
-// ---------- archivio esterno (Google Drive, OneDrive) ----------
+// ---------- OneDrive: accesso, copie in PDF e modificabili ----------
 
 const packed = (n, pages) => packNotebook(n, pages, key => editor.blobOf(n, key));
 
@@ -499,7 +425,7 @@ async function exportCopy(n) {
 
 async function forDrive(id) {
   const n = await db.get('notebooks', id);
-  if (!n || n.deleted || theirs(n)) return null; // i quaderni condivisi li archivia chi li possiede
+  if (!n || n.deleted) return null;
   const pages = await editor.pagesInOrder(n);
   return { n, text: describe(n, pages), files: async () => [['grafitenote', await packed(n, pages)], ['pdf', await editor.pdfOf(n, pages)]] };
 }
@@ -521,9 +447,9 @@ let driveFiles = [];
 async function refreshDrive(msg = '') {
   const s = await drive.status(), on = s && !s.expired;
   $('#drive-status').textContent = msg || (!s
-    ? 'Collega il tuo account: GrafiteNote crea una sua cartella e ci salva ogni quaderno in PDF e in copia modificabile. Non vede gli altri tuoi file.'
-    : s.expired ? `L'accesso a ${s.label} è scaduto: ricollegalo per continuare a salvare.`
-      : `Collegato a ${s.label}. I quaderni si salvano quando torni alla libreria.${s.last ? ' Ultimo salvataggio: ' + new Date(s.last).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) + '.' : ''}`);
+    ? 'Collega lo stesso account su iPad, Mac e PC per avere gli stessi quaderni. GrafiteNote usa solo la sua cartella in OneDrive e non vede gli altri tuoi file.'
+    : s.expired ? `L'accesso a ${s.label} è scaduto: ricollegalo per continuare a sincronizzare.`
+      : `Collegato a ${s.label}. Quando torni alla libreria i quaderni aperti si salvano anche in PDF e in copia modificabile.${s.last ? ' Ultima copia: ' + new Date(s.last).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) + '.' : ''}`);
   $('#drive-connect').innerHTML = drive.available().filter(a => !on && (!s || a.kind === s.kind))
     .map(a => `<button type="button" class="primary" data-kind="${a.kind}">${s ? 'Ricollega' : 'Collega'} ${a.label}</button>`).join('');
   $('#drive-save').hidden = !on;
@@ -533,7 +459,7 @@ async function refreshDrive(msg = '') {
   try {
     driveFiles = await drive.list();
     $('#drive-list').innerHTML = driveFiles.map((f, i) => `<li><span class="f-name"><b>${esc(f.name.replace(/ \[[0-9a-f]{8}\]\.grafitenote$/, ''))}</b><small>${new Date(f.date).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}</small></span><button type="button" data-i="${i}">Apri copia</button></li>`).join('')
-      || '<li class="empty">Ancora vuoto. Tocca "Salva tutto ora" per la prima copia.</li>';
+      || '<li class="empty">Nessuna copia. Tocca "Salva copie ora" per la prima.</li>';
   } catch (err) { $('#drive-status').textContent = `${s.label}: ${err.message}`; }
 }
 
@@ -542,10 +468,11 @@ $('#drive-connect').onclick = async e => {
   const kind = e.target.dataset.kind;
   if (!kind) return;
   try {
-    const wait = drive.connect(kind);
+    const wait = drive.connect(kind, () => confirm('Questo account OneDrive non è quello usato finora su questo dispositivo. Tutti i quaderni che sono qui verranno copiati anche lì. Continuare?'));
     $('#drive-status').textContent = 'Completa l\'accesso nella finestra che si è aperta…';
     await wait;
     driveWarned = false;
+    sync.schedule(0);
     await refreshDrive();
   } catch (err) { refreshDrive('Collegamento non riuscito: ' + err.message); }
 };
@@ -558,8 +485,9 @@ $('#drive-save').onclick = async () => {
   } catch (err) { refreshDrive('Salvataggio non riuscito: ' + err.message); }
 };
 $('#drive-off').onclick = async () => {
-  if (!confirm('Scollegare l\'archivio? I file già salvati restano nel tuo account.')) return;
+  if (!confirm('Scollegare l\'account? I quaderni restano su questo dispositivo e su OneDrive, ma non si aggiornano più tra loro.')) return;
   await drive.disconnect();
+  sync.schedule(0);
   refreshDrive();
 };
 $('#drive-list').onclick = async e => {
@@ -573,69 +501,23 @@ $('#drive-list').onclick = async e => {
   } catch (err) { refreshDrive('Copia non aperta: ' + err.message); }
 };
 
-// ---------- account e stato sync ----------
+// ---------- stato della sync ----------
 
 const STATUS = {
   ok: 'Sincronizzato', syncing: 'Sincronizzo…', offline: 'Offline: sincronizzo appena torna la rete',
-  signedout: 'Non collegato: le note restano solo qui', off: 'Solo su questo dispositivo', error: 'Errore di sincronizzazione',
+  signedout: 'Non collegato: le note restano solo qui', login: 'Accesso a OneDrive scaduto: ricollegalo', off: 'Solo su questo dispositivo', error: 'Errore di sincronizzazione',
 };
 sync.on((type, data) => {
   if (type === 'status') {
     const label = STATUS[data.s] + (data.msg ? ': ' + data.msg : '');
     document.querySelectorAll('.dot').forEach(d => { d.dataset.s = data.s; d.title = label; d.setAttribute('aria-label', label); });
+    $('#acct-label').textContent = { signedout: 'Collega', login: 'Ricollega' }[data.s] || 'Sync';
   }
   if (type === 'pulled') $('#editor').hidden ? (renderLib(), refreshResume(), setTimeout(indexInk, 4000)) : editor.remoteChanged(data);
   if (type === 'warn') toast(data, 6000);
 });
 
-async function refreshAcct(msg = '') {
-  const u = await sync.user().catch(() => null), conf = sync.configured();
-  $('#acct-login').hidden = !conf || !!u;
-  $('#acct-in').hidden = $('#acct-up').hidden = !conf || !!u;
-  $('#acct-out').hidden = !u;
-  $('#acct-status').textContent = msg || (!conf
-    ? 'Sync non configurata: inserisci i dati del progetto Supabase in config.js (vedi README).'
-    : u ? `Collegato come ${u.email}. ${STATUS[sync.status.s] || ''}` : 'Accedi con lo stesso account su iPad, Mac e PC per vedere gli stessi quaderni.');
-  $('#acct-label').textContent = u ? 'Sync' : 'Accedi';
-}
-
-const AUTH_ERRORS = {
-  invalid_credentials: 'Email o password sbagliata. Se non la ricordi, tocca "Password dimenticata?".',
-  email_not_confirmed: 'Prima conferma l\'email: apri il link che hai ricevuto.',
-  signup_disabled: 'Le iscrizioni sono chiuse: chiedi a chi gestisce GrafiteNote.',
-  email_address_not_authorized: 'Non riesco a mandare email a questo indirizzo: chiedi a chi gestisce GrafiteNote.',
-  over_email_send_rate_limit: 'Troppe email in poco tempo: riprova tra un\'ora.',
-};
-
-$('#btn-account').onclick = () => { refreshAcct(); $('#dlg-account').showModal(); };
-// Invio accede: da solo attiverebbe il primo pulsante del modulo.
-$('#acct-login').addEventListener('keydown', e => {
-  if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); $('#acct-in').click(); }
-});
-$('#acct-form').addEventListener('submit', async e => {
-  const v = e.submitter?.value;
-  if (v === 'cancel') return;
-  e.preventDefault();
-  if (v === 'forgot' && !(e.target.email.value.trim() && e.target.email.checkValidity())) {
-    e.target.email.focus();
-    return refreshAcct('Scrivi la tua email, poi tocca di nuovo "Password dimenticata?".');
-  }
-  const fd = new FormData(e.target), email = String(fd.get('email')).trim(), pw = String(fd.get('password'));
-  try {
-    if (v === 'in') await sync.signIn(email, pw);
-    if (v === 'up' && !(await sync.signUp(email, pw))) return refreshAcct('Ti è arrivata una mail di conferma: apri il link, poi torna qui e premi Accedi.');
-    if (v === 'forgot') {
-      await sync.forgotPassword(email);
-      return refreshAcct('Se questa email è registrata, tra poco arriva un link per scegliere una nuova password. Controlla anche la posta indesiderata.');
-    }
-    if (v === 'out') await sync.signOut();
-    await refreshAcct();
-    refreshInvites();
-    if (v !== 'out') $('#dlg-account').close();
-  } catch (err) {
-    refreshAcct(AUTH_ERRORS[err.code] || err.message);
-  }
-});
+$('#btn-account').onclick = () => { $('#dlg-drive').showModal(); refreshDrive(); };
 
 // ---------- impostazioni ----------
 
@@ -655,14 +537,14 @@ async function version() {
 
 async function refreshSettings() {
   const put = (id, t) => { $(id).textContent = t; };
-  const u = await sync.user().catch(() => null), s = sync.status, synced = +localStorage.getItem('gn-synced');
-  put('#set-acct', u ? u.email : 'Nessun account collegato');
-  put('#set-status', STATUS[s.s] + (s.msg ? ': ' + s.msg : '') + (u && synced ? `. Ultima sincronizzazione completa: ${when(synced)}` : ''));
-  put('#set-acct-btn', u ? 'Gestisci' : 'Accedi');
+  const d = await drive.status(), on = d && !d.expired, s = sync.status, synced = +localStorage.getItem('gn-synced');
+  put('#set-acct', d ? d.label : 'OneDrive non collegato');
+  put('#set-status', STATUS[s.s] + (s.msg ? ': ' + s.msg : '') + (on && synced ? `. Ultima sincronizzazione completa: ${when(synced)}` : ''));
+  put('#set-acct-btn', on ? 'Gestisci' : d ? 'Ricollega' : 'Collega');
   $('#set-sync').checked = sync.syncOn();
   $('#set-files').checked = sync.filesOn();
   $('#set-files').disabled = !sync.syncOn();
-  $('#set-now').disabled = !u || !sync.syncOn() || s.s === 'syncing';
+  $('#set-now').disabled = !on || !sync.syncOn() || s.s === 'syncing';
   const w = await sync.pending();
   put('#set-pending', w.notebooks + w.pages + w.files
     ? [w.notebooks && count(w.notebooks, 'quaderno', 'quaderni'), w.pages && count(w.pages, 'pagina', 'pagine'), w.files && count(w.files, 'file', 'file')].filter(Boolean).join(', ')
@@ -673,22 +555,23 @@ async function refreshSettings() {
 async function refreshInfo() {
   const put = (id, p) => { $(id).textContent = '…'; p.then(t => { $(id).textContent = t; }, () => { $(id).textContent = 'Non disponibile'; }); };
   put('#set-version', version());
-  put('#set-drive', drive.status().then(d => (!d ? 'Non collegata. Puoi salvarla nel tuo ' + drive.available().map(a => a.label).join(' o ') + '.'
-    : d.expired ? `Accesso a ${d.label} scaduto: ricollegalo.` : `${d.label}${d.last ? ', ultimo salvataggio ' + when(d.last) : ', ancora nessun salvataggio'}`)));
+  put('#set-drive', drive.status().then(d => (!d ? 'Collega OneDrive per averle.' : d.last ? 'Ultima copia ' + when(d.last) : 'Ancora nessuna copia')));
   put('#set-local', (async () => {
     const nbs = await activeNotebooks(), ids = new Set(nbs.map(n => n.id));
     const pages = (await db.all('pages')).filter(p => !p.deleted && ids.has(p.nb)).length, used = (await navigator.storage?.estimate?.())?.usage;
     return `${count(nbs.length, 'quaderno', 'quaderni')}, ${count(pages, 'pagina', 'pagine')}${used ? ', circa ' + size(used / 1048576) : ''}`;
   })());
-  put('#set-cloud', sync.usage().then(c => (c ? `File: ${size(c.files_mb)} su ${size(c.files_max)}. Note: ${size(c.notes_mb)} su ${size(c.notes_max)}.`
-    : navigator.onLine ? 'Accedi per vederlo.' : 'Sei offline.')));
+  put('#set-cloud', (async () => {
+    if (!navigator.onLine) return 'Sei offline.';
+    return await sync.connected() ? size(await drive.remote.size() / 1048576) + ' nella cartella di GrafiteNote' : 'Collega OneDrive per vederlo.';
+  })());
 }
 
 $('#btn-settings').onclick = () => { refreshSettings(); refreshInfo(); $('#dlg-settings').showModal(); };
 $('#set-close').onclick = () => $('#dlg-settings').close();
 $('#set-acct-btn').onclick = () => $('#btn-account').click();
-$('#set-drive-btn').onclick = () => { $('#dlg-drive').showModal(); refreshDrive(); };
-for (const d of ['#dlg-account', '#dlg-drive']) $(d).addEventListener('close', () => { if ($('#dlg-settings').open) { refreshSettings(); refreshInfo(); } });
+$('#set-drive-btn').onclick = $('#set-acct-btn').onclick;
+$('#dlg-drive').addEventListener('close', () => { if ($('#dlg-settings').open) { refreshSettings(); refreshInfo(); } });
 sync.on(type => { if (type === 'status' && $('#dlg-settings').open) refreshSettings(); });
 for (const [id, key] of [['#set-sync', 'gn-sync'], ['#set-files', 'gn-sync-files']]) {
   $(id).onchange = e => { localStorage.setItem(key, e.target.checked ? 'on' : 'off'); refreshSettings(); sync.schedule(0); };
@@ -697,8 +580,8 @@ $('#set-now').onclick = async () => { await sync.syncNow(); refreshInfo(); };
 $('#set-copy').onclick = async () => {
   const text = [`GrafiteNote: ${$('#set-version').textContent}`, `Dispositivo: ${DEVICE}, ${navigator.userAgent}`,
     `Sincronizzazione: ${$('#set-status').textContent}`, `Cloud: quaderni ${sync.syncOn() ? 'sì' : 'no'}, file ${sync.filesOn() ? 'sì' : 'no'}`,
-    `Da caricare: ${$('#set-pending').textContent}`, `Archivio: ${$('#set-drive').textContent}`,
-    `Sul dispositivo: ${$('#set-local').textContent}`, `Nel cloud: ${$('#set-cloud').textContent}`].join('\n');
+    `Da caricare: ${$('#set-pending').textContent}`, `Copie: ${$('#set-drive').textContent}`,
+    `Sul dispositivo: ${$('#set-local').textContent}`, `Su OneDrive: ${$('#set-cloud').textContent}`].join('\n');
   navigator.clipboard.writeText(text).then(() => $('#set-copy').textContent = 'Copiato', () => $('#set-copy').textContent = 'Non riuscito');
   setTimeout(() => { $('#set-copy').textContent = 'Copia'; }, 2500);
 };
@@ -721,11 +604,8 @@ $('#set-update').onclick = async () => {
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 setInterval(() => document.visibilityState === 'visible' && sync.schedule(0), 15000);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync.schedule(0); if ($('#editor').hidden) { refreshResume(); refreshInvites(); } } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync.schedule(0); if ($('#editor').hidden) refreshResume(); } });
 addEventListener('online', () => sync.schedule(0));
 addEventListener('hashchange', route);
-// Il recupero avviato dal pannello di Supabase torna sulla pagina principale.
-if (/[#&]type=recovery(&|$)/.test(location.hash)) location.replace('reset.html' + location.hash);
 route();
-refreshAcct();
 sync.schedule(0);
