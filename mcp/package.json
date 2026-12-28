@@ -14,7 +14,6 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@resvg/resvg-js": "^2.6.2",
-    "@supabase/supabase-js": "^2.121.0",
     "zod": "^4.6.7"
   }
 }

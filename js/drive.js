@@ -1,5 +1,6 @@
-// Archivio esterno: una cartella nel Google Drive o nel OneDrive dell'utente, con il PDF e la copia modificabile
-// di ogni quaderno. I permessi richiesti valgono solo per i file creati da GrafiteNote, non per il resto del drive.
+// Accesso a OneDrive o Google Drive. Ci stanno il PDF e la copia modificabile di ogni quaderno e, solo su OneDrive,
+// la cartella "sync" con cui i dispositivi si tengono allineati (vedi sync.js).
+// I permessi richiesti valgono solo per i file creati da GrafiteNote, non per il resto del drive.
 // L'app non ha segreti: sul sito accesso con PKCE (Microsoft) o token breve (Google), nell'app iPad PKCE per entrambi.
 import { CONFIG } from '../config.js';
 import * as db from './db.js';
@@ -31,11 +32,11 @@ export const available = () => Object.keys(APPS).filter(k => APPS[k].clientId())
 
 const load = () => db.get('meta', 'drive');
 const store = d => db.put('meta', d, 'drive');
-const patch = async p => { const d = await load(); if (d) await store({ ...d, ...p }); };
+const patch = p => db.update('meta', 'drive', d => d && { ...d, ...(typeof p === 'function' ? p(d) : p) });
 
 export async function status() {
   const d = await load();
-  return d ? { kind: d.kind, label: APPS[d.kind].label, expired: Date.now() > d.exp && !d.refresh, pending: d.pending.length, last: d.last } : null;
+  return d ? { kind: d.kind, label: APPS[d.kind].label, expired: Date.now() > d.exp && !d.refresh, account: d.account, pending: d.pending.length, last: d.last } : null;
 }
 
 // ---------- accesso ----------
@@ -55,12 +56,15 @@ function popupAnswer(popup, url, state) {
   });
 }
 
-export async function connect(kind) {
+// okOther() decide se proseguire quando l'account OneDrive non è quello usato finora su questo dispositivo.
+export async function connect(kind, okOther) {
   const app = APPS[kind], clientId = app.clientId(), redirect = app.redirect(clientId);
   const popup = isNative ? null : window.open('', 'grafitenote-oauth', 'width=520,height=700'); // subito, finché vale il tocco
   if (!isNative && !popup) throw new Error('il browser ha bloccato la finestra di accesso, consentila e riprova');
   const state = random(), verifier = random();
+  const old = await load(), same = old?.kind === kind;
   const q = { client_id: clientId, redirect_uri: redirect, scope: app.scope, state, response_type: app.code ? 'code' : 'token', ...app.extra };
+  if (same) delete q.prompt; // si ricollega: se il browser ricorda l'account, la finestra si chiude da sola
   if (app.code) Object.assign(q, { code_challenge: b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))), code_challenge_method: 'S256' });
   const url = app.auth + '?' + new URLSearchParams(q);
   const back = isNative
@@ -73,8 +77,18 @@ export async function connect(kind) {
     ? await tokenRequest(app, { client_id: clientId, grant_type: 'authorization_code', code: r.get('code'), redirect_uri: redirect, code_verifier: verifier })
     : Object.fromEntries(r);
   if (!t.access_token) throw new Error('accesso non riuscito');
-  const old = await load(), same = old?.kind === kind; // ricollegarsi non deve far rispedire tutto
-  await store({ kind, ...tokens(t), saved: same ? old.saved : {}, pending: old?.pending || [], last: same ? old.last : null });
+  // La cartella dell'app identifica l'account: ricollegare lo stesso non fa rispedire tutto.
+  let account = null;
+  if (kind === 'microsoft') {
+    const r2 = await fetch(`${M}/special/approot?$select=id`, { headers: { Authorization: 'Bearer ' + t.access_token } });
+    if (!r2.ok) throw new Error((await r2.json().catch(() => null))?.error?.message || `errore ${r2.status}`);
+    account = (await r2.json()).id;
+    const last = await db.get('meta', 'account');
+    if (last && last !== account && !okOther()) throw new Error('accesso annullato');
+    await db.put('meta', account, 'account');
+  }
+  const keep = same && (!old.account || old.account === account);
+  await store({ kind, account, ...tokens(t), saved: keep ? old.saved : {}, pending: old?.pending || [], last: keep ? old.last : null });
 }
 
 export const disconnect = () => db.del('meta', 'drive');
@@ -93,24 +107,31 @@ async function tokenRequest(app, data) {
     ok = r.ok;
     body = await r.json();
   }
-  if (!ok) throw loginError(body?.error_description || 'accesso scaduto');
+  if (!ok) throw body?.error === 'invalid_grant' ? loginError('accesso scaduto') : new Error(body?.error_description || 'accesso non riuscito');
   return body;
 }
 
-async function access() {
+let refreshing = null; // più richieste insieme chiedono un solo rinnovo
+const access = () => (refreshing ??= token().finally(() => { refreshing = null; }));
+async function token() {
   const d = await load();
   if (!d) throw loginError('archivio non collegato');
   if (Date.now() < d.exp) return d.access;
   if (!d.refresh) throw loginError('accesso scaduto');
-  const app = APPS[d.kind], t = tokens(await tokenRequest(app, { client_id: app.clientId(), grant_type: 'refresh_token', refresh_token: d.refresh, scope: app.scope }));
+  const app = APPS[d.kind], t = tokens(await tokenRequest(app, { client_id: app.clientId(), grant_type: 'refresh_token', refresh_token: d.refresh, scope: app.scope })
+    .catch(async e => { if (e.login) await patch({ refresh: null, exp: 0 }); throw e; }));
   await patch(t);
   return t.access;
 }
 
-async function api(url, opts = {}) {
+async function api(url, opts = {}, tries = 3) {
   const r = await fetch(url, { ...opts, headers: { ...opts.headers, Authorization: 'Bearer ' + await access() } });
   if (r.status === 401) { await patch({ exp: 0 }); throw loginError('accesso scaduto'); }
-  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error?.message || `errore ${r.status}`);
+  if ((r.status === 429 || r.status === 503) && tries) { // troppe richieste: il servizio dice quanto aspettare
+    await new Promise(ok => setTimeout(ok, (Number(r.headers.get('Retry-After')) || 10) * 1000));
+    return api(url, opts, tries - 1);
+  }
+  if (!r.ok) throw Object.assign(new Error((await r.json().catch(() => null))?.error?.message || `errore ${r.status}`), { status: r.status });
   return r;
 }
 const json = async (...a) => (await api(...a)).json();
@@ -123,7 +144,13 @@ const googleFolder = async () => {
   const q = new URLSearchParams({ q: `name = 'GrafiteNote' and mimeType = '${FOLDER}' and trashed = false`, fields: 'files(id)' });
   return (await json(`${G}?${q}`)).files[0]?.id || (await json(`${G}?fields=id`, asJson('POST', { name: 'GrafiteNote', mimeType: FOLDER }))).id;
 };
-const M = 'https://graph.microsoft.com/v1.0/me/drive';
+const M = 'https://graph.microsoft.com/v1.0/me/drive', URL_KEY = '@microsoft.graph.downloadUrl';
+// il contenuto passa da un indirizzo temporaneo che non vuole il token
+async function fetchFrom(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`errore ${r.status}`);
+  return r.blob();
+}
 
 const SERVICES = {
   google: {
@@ -161,18 +188,44 @@ const SERVICES = {
       await api(old ? `${M}/items/${old.id}/content` : `${M}/special/approot:/${encodeURIComponent(name)}:/content`, { method: 'PUT', headers: { 'Content-Type': blob.type }, body: blob });
       if (old && old.name !== name) await api(`${M}/items/${old.id}`, asJson('PATCH', { name }));
     },
-    // il contenuto passa da un indirizzo temporaneo che non vuole il token
-    async read(f) {
-      const r = await fetch((await json(`${M}/items/${f.id}`))['@microsoft.graph.downloadUrl']);
-      if (!r.ok) throw new Error(`errore ${r.status}`);
-      return r.blob();
-    },
+    read: async f => fetchFrom((await json(`${M}/items/${f.id}`))[URL_KEY]),
   },
 };
 const service = async () => SERVICES[(await load())?.kind] || Promise.reject(loginError('archivio non collegato'));
 
 export const list = async () => (await (await service()).list()).filter(f => f.name.endsWith('.grafitenote')).sort((a, b) => b.date.localeCompare(a.date));
 export const read = async f => (await service()).read(f);
+
+// ---------- file della sincronizzazione, solo su OneDrive ----------
+
+const inSync = path => `${M}/special/approot:/sync/${path}`;
+const orNull = p => p.catch(e => { if (e.status === 404) return null; throw e; });
+
+export const remote = {
+  // Contenuto di una cartella: nome -> { tag, url }. Il tag (cTag) cambia quando cambia il contenuto.
+  async list(dir) {
+    const out = new Map();
+    let url = `${inSync(dir)}:/children?$top=1000&$select=id,name,cTag,content.downloadUrl`;
+    while (url) {
+      const r = await orNull(json(url));
+      if (!r) break; // cartella non ancora creata
+      for (const f of r.value) out.set(f.name, { tag: f.cTag, url: f[URL_KEY] });
+      url = r['@odata.nextLink'];
+    }
+    return out;
+  },
+  tag: async path => (await orNull(json(`${inSync(path)}?$select=id,cTag`)))?.cTag || null,
+  // Le cartelle che mancano le crea OneDrive. Restituisce il nuovo tag.
+  async put(path, blob) {
+    if (blob.size > 250e6) throw new Error('OneDrive accetta file fino a 250 MB');
+    return (await json(`${inSync(path)}:/content`, { method: 'PUT', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob })).cTag;
+  },
+  async read(path, url) {
+    url ||= (await orNull(json(inSync(path))))?.[URL_KEY];
+    return url ? fetchFrom(url) : null;
+  },
+  size: async () => (await json(`${M}/special/approot?$select=id,size`)).size,
+};
 
 // ---------- salvataggio ----------
 
@@ -182,7 +235,7 @@ const hash = async s => b64url(await crypto.subtle.digest('SHA-256', new TextEnc
 // Segna un quaderno aperto: si salva quando si torna alla libreria, o alla prossima apertura dell'app.
 export async function touch(id) {
   const d = await load();
-  if (d && !d.pending.includes(id)) await patch({ pending: [...d.pending, id] });
+  if (d && !d.pending.includes(id)) await patch(c => ({ pending: [...c.pending, id] }));
 }
 
 let running = null;
@@ -198,10 +251,10 @@ export function save(ids, make) {
         if (m && ((await load()).saved[id] !== h || (ids && !there.some(f => f.name.endsWith(tail(m.n, 'grafitenote')))))) {
           there ??= await s.list();
           for (const [ext, blob] of await m.files()) await s.put(there.find(f => f.name.endsWith(tail(m.n, ext))), safeName(m.n.title).slice(0, 100) + tail(m.n, ext), blob);
-          await patch({ saved: { ...(await load()).saved, [id]: h }, last: new Date().toISOString() });
+          await patch(c => ({ saved: { ...c.saved, [id]: h }, last: new Date().toISOString() }));
           saved++;
         }
-        await patch({ pending: (await load()).pending.filter(x => x !== id) });
+        await patch(c => ({ pending: c.pending.filter(x => x !== id) }));
       } catch (e) {
         if (e.login || !navigator.onLine) throw e;
         await touch(id);

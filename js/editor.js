@@ -90,7 +90,7 @@ async function loadPages() {
 
 // File del quaderno (PDF di origine, allegati, audio): dal dispositivo, altrimenti dal cloud.
 export async function blobOf(n, key) {
-  return (await db.get('files', key || n.id)) || (await (key ? sync.fetchFile(n, key) : sync.fetchPdf(n)).catch(() => null));
+  return (await db.get('files', key || n.id)) || (await sync.fetchFile(n, key).catch(() => null));
 }
 
 function docFor(p) {
@@ -1016,7 +1016,7 @@ $('#files-list').addEventListener('click', async e => {
   if (!f || !a) return;
   if (a === 'del') {
     if (!confirm(`Eliminare "${f.name}"?`)) return;
-    // shortcut: il file resta nello storage Supabase, come i PDF dei quaderni eliminati
+    // shortcut: il file resta in OneDrive (sync/file), come i PDF dei quaderni eliminati
     nb.files = nb.files.filter(x => x.id !== f.id);
     await db.del('files', f.id);
     await saveNb();

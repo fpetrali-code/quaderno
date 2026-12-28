@@ -45,7 +45,7 @@ export async function update(store, key, fn) {
     const g = o.get(key);
     g.onsuccess = () => {
       const next = fn(g.result);
-      if (next) { o.put(next); wrote = true; }
+      if (next) { o.keyPath ? o.put(next) : o.put(next, key); wrote = true; }
     };
     t.oncomplete = () => res(wrote);
     t.onerror = t.onabort = () => rej(t.error);

@@ -1,10 +1,10 @@
 // Service worker: tiene in cache l'app per usarla offline. Risponde dalla cache e intanto
 // aggiorna la copia dalla rete, quindi una nuova versione si vede alla riapertura successiva.
-const CACHE = 'quaderno-v17';
+const CACHE = 'quaderno-v18';
 const SHELL = [
   './', 'index.html', 'style.css', 'config.js', 'manifest.webmanifest',
-  'js/app.js', 'js/editor.js', 'js/ink.js', 'js/grid.js', 'js/griddlg.js', 'js/db.js', 'js/sync.js', 'js/pdfdoc.js', 'js/ui.js', 'js/importers.js', 'js/goodnotes.js', 'js/folders.js', 'js/archive.js', 'js/drive.js',
-  'vendor/supabase.js', 'vendor/perfect-freehand.mjs', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/pdf-lib.esm.min.js',
+  'js/app.js', 'js/editor.js', 'js/ink.js', 'js/grid.js', 'js/griddlg.js', 'js/db.js', 'js/sync.js', 'js/merge.js', 'js/pdfdoc.js', 'js/ui.js', 'js/importers.js', 'js/goodnotes.js', 'js/folders.js', 'js/archive.js', 'js/drive.js', 'js/legacy.js',
+  'vendor/perfect-freehand.mjs', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/pdf-lib.esm.min.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
@@ -18,7 +18,7 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return; // Supabase va sempre in rete
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return; // OneDrive va sempre in rete
   e.respondWith(caches.open(CACHE).then(async cache => {
     const hit = await cache.match(e.request, { ignoreSearch: true });
     const fresh = fetch(e.request).then(r => { if (r.ok) cache.put(e.request, r.clone()); return r; }).catch(() => hit);

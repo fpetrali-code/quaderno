@@ -242,7 +242,7 @@ legend { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 .p-dots { background: radial-gradient(#9aa8bb 1px, #fff 1.5px) 0 0 / 8px 8px; }
 .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
 .actions button { flex: 1 1 auto; }
-#acct-status, #share-name { color: var(--muted); margin: 0 0 14px; word-break: break-word; font-size: 15px; text-align: center; }
+#share-name { color: var(--muted); margin: 0 0 14px; word-break: break-word; font-size: 15px; text-align: center; }
 #toast {
   position: fixed; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60;
   padding: 12px 18px; border-radius: 14px; font-size: 15px; max-width: 90vw; text-align: center;
@@ -253,19 +253,16 @@ legend { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 #dlg-settings h3 { margin: 20px 14px 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
 #dlg-settings .rows { max-height: none; }
 #dlg-settings a { padding: 10px; color: var(--accent); font-weight: 500; text-decoration: none; }
-#files-list, #sharenb-list, #drive-list, .rows { list-style: none; margin: 0; padding: 0 14px; max-height: 55vh; overflow: auto; background: var(--fill); border-radius: 12px; }
-#files-list li, #sharenb-list li, #drive-list li, .rows li { display: flex; align-items: center; gap: 10px; padding: 10px 0; flex-wrap: wrap; }
-#files-list li + li, #sharenb-list li + li, #drive-list li + li, .rows li + li { box-shadow: inset 0 .5px 0 var(--line); }
-#sharenb-list:empty { display: none; }
+#files-list, #drive-list, .rows { list-style: none; margin: 0; padding: 0 14px; max-height: 55vh; overflow: auto; background: var(--fill); border-radius: 12px; }
+#files-list li, #drive-list li, .rows li { display: flex; align-items: center; gap: 10px; padding: 10px 0; flex-wrap: wrap; }
+#files-list li + li, #drive-list li + li, .rows li + li { box-shadow: inset 0 .5px 0 var(--line); }
 #files-list li.empty, #drive-list li.empty { color: var(--muted); padding: 18px 0; justify-content: center; }
 .f-kind { min-width: 46px; padding: 5px 6px; border-radius: 7px; background: var(--tint); color: var(--accent); font-size: 11px; font-weight: 700; text-align: center; }
 .f-name { flex: 1; min-width: 140px; display: flex; flex-direction: column; overflow-wrap: anywhere; font-size: 15px; }
 .f-name small { color: var(--muted); font-size: 13px; }
 #files-list audio { width: 100%; }
 #files-lang-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 15px; }
-#files-list li button, #sharenb-list li button, #drive-list li button { min-height: 34px; padding: 0 12px; font-size: 15px; background: var(--panel); }
-#sharenb-list li { justify-content: space-between; }
-#sharenb-status { color: var(--muted); margin: 0 0 14px; font-size: 15px; text-align: center; }
+#files-list li button, #drive-list li button { min-height: 34px; padding: 0 12px; font-size: 15px; background: var(--panel); }
 #dlg-grid { width: min(620px, 94vw); }
 #grid-cells { display: grid; gap: 1px; max-height: 38vh; overflow: auto; border-radius: 10px; background: var(--line); box-shadow: 0 0 0 1px var(--line); }
 #grid-cells input { min-width: 0; min-height: 42px; padding: 0 10px; border: 0; border-radius: 0; background: var(--panel); font-size: 16px; }
@@ -290,9 +287,6 @@ legend { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 
 @media (prefers-reduced-motion: reduce) { *, dialog[open], .menu { animation: none !important; transition: none !important; } }
 
-#invites { list-style: none; margin: 0; padding: 0; }
-#invites li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding: 12px 16px; border-radius: 14px; background: var(--panel); box-shadow: 0 1px 4px rgba(0,0,0,.08); }
-#invites span { flex: 1; min-width: 200px; overflow-wrap: anywhere; }
 
 /* continuità: l'ultimo quaderno aperto su un altro dispositivo */
 #resume { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; margin-top: 16px; padding: 14px 16px; border-radius: 14px; background: var(--panel); color: var(--ink); text-decoration: none; box-shadow: 0 1px 4px rgba(0,0,0,.08); }

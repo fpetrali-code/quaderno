@@ -2,9 +2,10 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<!-- Solo codice dell'app e solo i servizi usati: un quaderno condiviso non può eseguire altro né contattare altri siti.
-     capacitor://localhost è l'app iPad; dopo Graph, gli indirizzi da cui OneDrive scarica i file. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' capacitor://localhost; script-src 'self' capacitor://localhost 'wasm-unsafe-eval'; style-src 'self' capacitor://localhost 'unsafe-inline'; img-src 'self' capacitor://localhost data: blob:; media-src blob:; font-src 'self' capacitor://localhost data:; connect-src 'self' capacitor://localhost https://astcyhfgkmvpgmiikxsw.supabase.co wss://astcyhfgkmvpgmiikxsw.supabase.co https://login.microsoftonline.com https://graph.microsoft.com https://*.sharepoint.com https://*.1drv.com https://*.microsoftpersonalcontent.com https://oauth2.googleapis.com https://www.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'self'">
+<!-- Solo codice dell'app e solo i servizi usati: un quaderno ricevuto da altri non può eseguire altro né contattare altri siti.
+     capacitor://localhost è l'app iPad; dopo Graph, gli indirizzi da cui OneDrive scarica i file.
+     supabase.co serve solo a js/legacy.js e va tolto con lui. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' capacitor://localhost; script-src 'self' capacitor://localhost 'wasm-unsafe-eval'; style-src 'self' capacitor://localhost 'unsafe-inline'; img-src 'self' capacitor://localhost data: blob:; media-src blob:; font-src 'self' capacitor://localhost data:; connect-src 'self' capacitor://localhost https://astcyhfgkmvpgmiikxsw.supabase.co https://login.microsoftonline.com https://graph.microsoft.com https://*.sharepoint.com https://*.1drv.com https://*.microsoftpersonalcontent.com https://oauth2.googleapis.com https://www.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>GrafiteNote</title>
 <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
@@ -17,7 +18,6 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
-<script src="vendor/supabase.js"></script>
 <script type="module" src="js/app.js"></script>
 </head>
 <body>
@@ -31,9 +31,8 @@
     <button id="btn-new-folder">Nuova cartella</button>
     <button id="btn-import" title="PDF, immagini, Word, PowerPoint, quaderni o backup di GoodNotes, copie di GrafiteNote">Importa</button>
     <button id="btn-settings">Impostazioni</button>
-    <button id="btn-account"><span class="dot" data-s="off"></span><span id="acct-label">Accedi</span></button>
+    <button id="btn-account"><span class="dot" data-s="off"></span><span id="acct-label">Sync</span></button>
   </header>
-  <ul id="invites" aria-label="Inviti"></ul>
   <a id="resume" hidden></a>
   <div id="grid"></div>
 </section>
@@ -156,46 +155,28 @@
   </form>
 </dialog>
 
-<dialog id="dlg-account">
-  <form method="dialog" id="acct-form">
-    <h2>Sincronizzazione</h2>
-    <p id="acct-status" aria-live="polite"></p>
-    <div id="acct-login">
-      <label class="field">Email <input type="email" name="email" autocomplete="username"></label>
-      <label class="field">Password <input type="password" name="password" autocomplete="current-password" minlength="6"></label>
-      <button value="forgot" formnovalidate>Password dimenticata?</button>
-    </div>
-    <div class="actions">
-      <button value="cancel" formnovalidate>Chiudi</button>
-      <button id="acct-out" value="out" formnovalidate>Esci</button>
-      <button id="acct-up" value="up">Registrati</button>
-      <button id="acct-in" value="in" class="primary">Accedi</button>
-    </div>
-  </form>
-</dialog>
-
 <dialog id="dlg-settings">
   <h2>Impostazioni</h2>
-  <h3>Account e sincronizzazione</h3>
+  <h3>Sincronizzazione</h3>
   <ul class="rows">
     <li><span class="f-name"><b id="set-acct"></b><small id="set-status" aria-live="polite"></small></span><button id="set-acct-btn"></button></li>
     <li><label class="f-name" for="set-sync">Sincronizza i quaderni<small>Li ritrovi su iPad, Mac e PC con lo stesso account.</small></label><input type="checkbox" id="set-sync"></li>
     <li><label class="f-name" for="set-files">Sincronizza i file<small>PDF, registrazioni e allegati. Se spento, quelli nuovi restano solo su questo dispositivo.</small></label><input type="checkbox" id="set-files"></li>
     <li><span class="f-name">Da caricare<small id="set-pending"></small></span><button id="set-now">Sincronizza ora</button></li>
   </ul>
-  <h3>Archivio esterno</h3>
+  <h3>Copie</h3>
   <ul class="rows">
-    <li><span class="f-name">Seconda copia dei quaderni<small id="set-drive"></small></span><button id="set-drive-btn">Scegli</button></li>
+    <li><span class="f-name">PDF e copie modificabili su OneDrive<small id="set-drive"></small></span><button id="set-drive-btn">Apri</button></li>
   </ul>
   <h3>Spazio</h3>
   <ul class="rows">
     <li><span class="f-name">Su questo dispositivo<small id="set-local"></small></span></li>
-    <li><span class="f-name">Nel cloud<small id="set-cloud"></small></span></li>
+    <li><span class="f-name">Su OneDrive<small id="set-cloud"></small></span></li>
   </ul>
   <h3>Informazioni</h3>
   <ul class="rows">
     <li><span class="f-name">Versione<small id="set-version"></small></span><button id="set-update" hidden>Cerca aggiornamenti</button></li>
-    <li><span class="f-name">Dove stanno le note<small>Sempre sul dispositivo. Se il cloud è acceso, anche sui server Supabase in Irlanda. Se colleghi l'archivio, anche nel tuo drive.</small></span></li>
+    <li><span class="f-name">Dove stanno le note<small>Sempre sul dispositivo. Se colleghi OneDrive, anche nel tuo account, nella cartella dell'app GrafiteNote.</small></span></li>
     <li><span class="f-name">Guida<small>Funzioni e istruzioni</small></span><a href="https://github.com/fpetrali-code/quaderno#readme" target="_blank" rel="noopener">Apri</a></li>
     <li><span class="f-name">Assistenza<small>Copia versione, stato ed errori, senza email né note</small></span><button id="set-copy">Copia</button></li>
   </ul>
@@ -203,11 +184,11 @@
 </dialog>
 
 <dialog id="dlg-drive">
-  <h2>Archivio esterno</h2>
+  <h2>OneDrive</h2>
   <p id="drive-status" aria-live="polite"></p>
   <div id="drive-connect" class="actions"></div>
   <ul id="drive-list"></ul>
-  <div class="actions"><button id="drive-off">Scollega</button><button id="drive-close">Chiudi</button><button id="drive-save" class="primary">Salva tutto ora</button></div>
+  <div class="actions"><button id="drive-off">Scollega</button><button id="drive-close">Chiudi</button><button id="drive-save" class="primary">Salva copie ora</button></div>
 </dialog>
 
 <dialog id="dlg-share">
@@ -221,16 +202,6 @@
   <ul id="files-list"></ul>
   <label id="files-lang-row" hidden>Lingua della trascrizione <select id="files-lang"></select></label>
   <div class="actions"><button id="files-add">Allega file</button><button id="files-rec">Registra audio</button><button class="primary" id="files-close">Chiudi</button></div>
-</dialog>
-
-<dialog id="dlg-sharenb">
-  <form method="dialog" id="sharenb-form">
-    <h2>Condividi quaderno</h2>
-    <p id="sharenb-status"></p>
-    <ul id="sharenb-list"></ul>
-    <label class="field">Email della persona (deve avere già un account GrafiteNote) <input type="email" name="email" required autocomplete="off"></label>
-    <div class="actions"><button value="cancel" formnovalidate>Chiudi</button><button value="ok" class="primary">Condividi</button></div>
-  </form>
 </dialog>
 
 <div id="note-player" hidden><audio controls></audio><button aria-label="Chiudi l'audio">Chiudi</button></div>

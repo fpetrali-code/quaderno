@@ -1,4 +1,4 @@
-// Connettore GrafiteNote per Claude (MCP, stdio): elenca, legge, cerca e crea quaderni con il tuo account.
+// Connettore GrafiteNote per Claude (MCP, stdio): elenca, legge, cerca e crea quaderni nella cartella OneDrive dell'app.
 // stdout porta solo i messaggi MCP: qualsiasi log delle librerie va su stderr.
 console.log = console.info = console.warn = console.error;
 
@@ -7,65 +7,49 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { Resvg } from '@resvg/resvg-js';
 import { z } from 'zod';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { sb, me } from './client.mjs';
+import { findDir, open } from './store.mjs';
 import { pageSvg, typedText, hasDrawing, textPages, pickPages } from './pages.mjs';
 import { uid, PAPERS } from '../js/ink.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 let pdfjs;
-async function pdfText(path, pageIdx) {
+async function pdfText(data, pageIdx) {
   if (!pdfjs) {
     pdfjs = await import(pathToFileURL(ROOT + 'vendor/pdf.min.mjs').href);
     pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(ROOT + 'vendor/pdf.worker.min.mjs').href;
   }
-  const { data, error } = await sb.storage.from('pdf').download(path);
-  if (error) throw error;
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(await data.arrayBuffer()), verbosity: 0, standardFontDataUrl: ROOT + 'vendor/standard_fonts/' }).promise;
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(data), verbosity: 0, standardFontDataUrl: ROOT + 'vendor/standard_fonts/' }).promise;
   const tc = await (await doc.getPage(pageIdx + 1)).getTextContent();
   return tc.items.map(i => i.str + (i.hasEOL ? '\n' : ' ')).join('').trim();
 }
 
-const NB_COLS = 'id,user_id,title,folder,paper,pdf,pages,created,deleted,updated_at,files';
+let store = null;
 const ok = text => ({ content: [{ type: 'text', text }] });
 const fail = e => ({ content: [{ type: 'text', text: 'Errore: ' + (e?.message || e) }], isError: true });
-const tool = fn => async args => { try { await me(); return await fn(args); } catch (e) { return fail(e); } };
+const tool = fn => async args => { try { store ??= await open(await findDir()); return await fn(args); } catch (e) { return fail(e); } };
 const day = s => new Date(s).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
-
-async function notebook(id) {
-  const { data, error } = await sb.from('notebooks').select(NB_COLS).eq('id', id).maybeSingle();
-  if (error) throw error;
-  if (!data || data.deleted) throw new Error('Quaderno non trovato: usa elenca_quaderni per avere gli id.');
-  return data;
-}
 
 const server = new McpServer({ name: 'quaderno', version: '1.0.0' });
 
 server.registerTool('elenca_quaderni', {
   title: 'Elenca quaderni',
-  description: 'Elenca i quaderni di GrafiteNote (i propri e quelli condivisi), con id, cartella, numero di pagine e ultima modifica. Filtri facoltativi per cartella e per data di modifica.',
+  description: 'Elenca i quaderni di GrafiteNote con id, cartella, numero di pagine e ultima modifica. Filtri facoltativi per cartella e per data di modifica.',
   inputSchema: {
     cartella: z.string().optional().describe('Solo i quaderni di questa cartella'),
     modificati_dal: z.string().optional().describe('Data o data e ora ISO, es. 2026-12-21: solo i quaderni con pagine modificate da allora'),
   },
   annotations: { readOnlyHint: true },
 }, tool(async ({ cartella, modificati_dal }) => {
-  let q = sb.from('notebooks').select(NB_COLS).eq('deleted', false).order('updated_at', { ascending: false });
-  if (cartella) q = q.eq('folder', cartella);
-  const { data, error } = await q;
-  if (error) throw error;
-  let list = data;
+  let list = (await store.notebooks()).filter(n => !cartella || n.folder === cartella).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
   if (modificati_dal) {
     const since = new Date(modificati_dal);
     if (isNaN(since)) throw new Error('Data non valida: usa il formato 2026-12-21');
-    const { data: pg, error: e2 } = await sb.from('pages').select('nb').gte('updated_at', since.toISOString());
-    if (e2) throw e2;
-    const touched = new Set(pg.map(p => p.nb));
-    list = list.filter(n => touched.has(n.id) || new Date(n.updated_at) >= since);
+    const touched = new Set((await store.pages()).filter(p => new Date(p.at) >= since).map(p => p.nb));
+    list = list.filter(n => touched.has(n.id) || new Date(n.at) >= since);
   }
-  const u = await me();
   if (!list.length) return ok('Nessun quaderno trovato.');
   return ok(list.map(n => `- ${n.title} (id ${n.id})${n.folder ? ` · cartella ${n.folder}` : ''} · ${n.pages.length} pagine` +
-    `${n.pdf ? ' · da PDF' : ''}${n.user_id !== u.id ? ' · condiviso con te' : ''} · modificato ${day(n.updated_at)}`).join('\n'));
+    `${n.pdf ? ' · da PDF' : ''} · modificato ${day(n.at)}`).join('\n'));
 }));
 
 server.registerTool('leggi_quaderno', {
@@ -77,21 +61,17 @@ server.registerTool('leggi_quaderno', {
   },
   annotations: { readOnlyHint: true },
 }, tool(async ({ id, pagine }) => {
-  const n = await notebook(id), idx = pickPages(pagine, n.pages.length);
-  const ids = idx.map(i => n.pages[i]);
-  const { data, error } = await sb.from('pages').select('*').in('id', ids);
-  if (error) throw error;
-  const byId = new Map(data.map(p => [p.id, p]));
+  const n = await store.notebook(id), idx = pickPages(pagine, n.pages.length);
   const content = [{ type: 'text', text: `Quaderno "${n.title}", ${n.pages.length} pagine. Mostro: ${idx.map(i => i + 1).join(', ')}.` }];
   for (const i of idx) {
-    const p = byId.get(n.pages[i]);
-    if (!p) continue;
+    const p = await store.page(n.pages[i]);
+    if (!p || p.deleted) continue;
     const parts = [`Pagina ${i + 1} · modello ${p.bg === 'pdf' ? 'PDF' : PAPERS[p.bg] || p.bg}`];
     const typed = typedText(p);
     if (typed.length) parts.push('Testo digitato:\n' + typed.join('\n---\n'));
     if (p.bg === 'pdf') {
-      const path = p.pf ? `${n.user_id}/${n.id}/${p.pf}` : `${n.user_id}/${n.id}.pdf`;
-      parts.push('Testo del PDF:\n' + (await pdfText(path, p.pp).catch(e => `(non leggibile: ${e.message})`) || '(nessun testo, forse è una scansione)'));
+      const key = p.pf ? n.files.find(f => f.id === p.pf)?.id : n.id; // solo file elencati nel quaderno
+      parts.push('Testo del PDF:\n' + (await store.file(key).then(data => pdfText(data, p.pp)).catch(e => `(non leggibile: ${e.message})`) || '(nessun testo, forse è una scansione)'));
     }
     if (!hasDrawing(p)) parts.push('Nessuna scrittura a mano o immagine.');
     content.push({ type: 'text', text: parts.join('\n\n') });
@@ -110,11 +90,7 @@ server.registerTool('cerca', {
   annotations: { readOnlyHint: true },
 }, tool(async ({ testo }) => {
   const t = testo.toLowerCase();
-  const [{ data: nbs, error }, { data: pgs, error: e2 }] = await Promise.all([
-    sb.from('notebooks').select('id,title,folder,pages').eq('deleted', false),
-    sb.from('pages').select('id,nb,items,txt').eq('deleted', false),
-  ]);
-  if (error || e2) throw error || e2;
+  const [nbs, pgs] = await Promise.all([store.notebooks(), store.pages()]);
   const hits = [];
   for (const n of nbs) {
     if ((n.title + ' ' + n.folder).toLowerCase().includes(t)) hits.push(`- "${n.title}" (id ${n.id}): nel titolo o nella cartella`);
@@ -143,10 +119,7 @@ server.registerTool('crea_quaderno', {
   },
 }, tool(async ({ titolo, testo, cartella = '', modello = 'lines' }) => {
   const id = uid(), pages = textPages(testo, id);
-  const { error } = await sb.from('notebooks').insert({ id, title: titolo, folder: cartella, paper: modello, pdf: false, pages: pages.map(p => p.id), created: new Date().toISOString(), deleted: false, files: [] });
-  if (error) throw error;
-  const { error: e2 } = await sb.from('pages').insert(pages);
-  if (e2) throw e2;
+  await store.save({ id, title: titolo, folder: cartella, paper: modello, pdf: false, pages: pages.map(p => p.id), created: new Date().toISOString(), deleted: false, files: [] }, pages);
   return ok(`Creato "${titolo}" (id ${id}) con ${pages.length} pagine${cartella ? ` nella cartella ${cartella}` : ''}.`);
 }));
 
@@ -155,11 +128,8 @@ server.registerTool('aggiungi_testo', {
   description: 'Aggiunge in fondo a un quaderno esistente una o più pagine con un testo. Non modifica le pagine già presenti.',
   inputSchema: { id: z.string(), testo: z.string().min(1).max(60000) },
 }, tool(async ({ id, testo }) => {
-  const n = await notebook(id), pages = textPages(testo, id);
-  const { error } = await sb.from('pages').insert(pages);
-  if (error) throw error;
-  const { error: e2 } = await sb.from('notebooks').update({ pages: [...n.pages, ...pages.map(p => p.id)] }).eq('id', id);
-  if (e2) throw e2;
+  const n = await store.notebook(id), pages = textPages(testo, id);
+  await store.save({ ...n, pages: [...n.pages, ...pages.map(p => p.id)] }, pages);
   return ok(`Aggiunte ${pages.length} pagine in fondo a "${n.title}".`);
 }));
 

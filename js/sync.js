@@ -1,12 +1,17 @@
-// Sync con Supabase: ogni record locale modificato ha dirty=true e un contatore rev.
-// Push dei record dirty, poi pull di quelli cambiati sul server dall'ultima volta.
-// shortcut: vince l'ultima scrittura per pagina intera; se due dispositivi modificano la stessa
-// pagina nello stesso momento, una delle due modifiche si perde. Basta finché scrivi da un dispositivo alla volta.
+// Sync tra i dispositivi attraverso il OneDrive dell'utente: ogni quaderno e ogni pagina è un piccolo file JSON in
+// Apps/GrafiteNote/sync/note, i file (PDF, audio, allegati) stanno in sync/file. Nessun server nostro.
+// In locale una riga modificata ha dirty=true e un contatore rev; `at` è la data della modifica, `tag` la versione
+// del file su OneDrive che corrisponde alla riga, `soft` segna che è cambiato solo il testo letto dalla scrittura.
+// shortcut: vince l'ultima scrittura per pagina intera; se due dispositivi modificano la stessa pagina nello stesso
+// momento resta l'ultima (l'altra è nella cronologia versioni di OneDrive). Basta finché scrivi da un dispositivo alla volta.
 import * as db from './db.js';
+import * as drive from './drive.js';
 import { cleanPage, cleanNotebook } from './ink.js';
-import { CONFIG } from '../config.js';
+import { fileOf, strip, dateOf, nextDate, afterPush, compare, plan } from './merge.js';
+import { fetchOld } from './legacy.js';
 
-let sb = null, busy = false, again = false, timer = null;
+const { remote } = drive;
+let busy = false, again = false, timer = null;
 const listeners = new Set();
 export const on = fn => listeners.add(fn);
 const emit = (type, data) => listeners.forEach(fn => fn(type, data));
@@ -18,295 +23,258 @@ function setStatus(s, msg = '') { status = { s, msg }; emit('status', status); }
 export const syncOn = () => localStorage.getItem('gn-sync') !== 'off';
 export const filesOn = () => localStorage.getItem('gn-sync-files') !== 'off';
 
-export const configured = () => !!(CONFIG.supabaseUrl && CONFIG.supabaseKey);
+const asJson = o => new Blob([JSON.stringify(o)], { type: 'application/json' });
 
-export function client() {
-  if (!sb && configured() && globalThis.supabase) {
-    sb = globalThis.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
-      auth: { detectSessionInUrl: false }, // altrimenti un link potrebbe farti entrare nell'account di chi lo ha scritto
-    });
-  }
-  return sb;
+// Collegato a OneDrive e con l'accesso ancora valido.
+export async function connected() {
+  const d = await drive.status();
+  return !!d && d.kind === 'microsoft' && !d.expired;
 }
 
-export async function user() {
-  const c = client();
-  if (!c) return null;
-  const { data } = await c.auth.getSession();
-  return data.session?.user || null;
-}
-
-export async function signIn(email, password) {
-  const { error } = await client().auth.signInWithPassword({ email, password });
-  if (error) throw error;
-  await db.put('meta', '', 'lastPull');
-  schedule(0);
-}
-
-// Senza un indirizzo di ritorno Supabase usa il Referer, che il browser riduce al solo dominio (404 su GitHub Pages).
-// Nell'app iOS l'indirizzo è capacitor://localhost: il link deve portare al sito.
-const siteUrl = () => (location.protocol.startsWith('http') ? new URL('.', location.href).href : 'https://fpetrali-code.github.io/quaderno/');
-
-export async function signUp(email, password) {
-  const { data, error } = await client().auth.signUp({ email, password, options: { emailRedirectTo: siteUrl() } });
-  if (error) throw error;
-  if (data.session) { await db.put('meta', '', 'lastPull'); schedule(0); }
-  return !!data.session; // false = serve conferma via email
-}
-
-export async function forgotPassword(email) {
-  const { error } = await client().auth.resetPasswordForEmail(email, { redirectTo: siteUrl() + 'reset.html' });
-  if (error) throw error;
-}
-
-export async function signOut() {
-  if (channel) client().removeChannel(channel);
-  channel = null;
-  await client()?.auth.signOut();
-  setStatus('signedout');
-}
-
-// ---------- continuità tra dispositivi ----------
-
-// Canale privato dell'utente: chi salva avvisa gli altri suoi dispositivi, che scaricano subito invece di aspettare
-// il giro ogni 15 secondi. Il messaggio è vuoto; se il canale non va, resta il giro.
-let channel = null;
-async function listen(c, u) {
-  if (channel) return;
-  channel = c.channel('user:' + u.id, { config: { private: true } });
-  await c.realtime.setAuth();
-  channel.on('broadcast', { event: 'saved' }, () => schedule(200)).subscribe();
-}
-
-// Ultimo punto aperto, nei dati dell'account: { nb, page, dev, name, at }.
-export async function setPlace(place) {
-  if (syncOn() && navigator.onLine && await user()) await client().auth.updateUser({ data: { place } });
-}
-export async function getPlace() {
-  if (!navigator.onLine || !await user()) return null;
-  return (await client().auth.getUser()).data.user?.user_metadata?.place || null;
-}
-
-// Testo letto dalla scrittura a mano: va sul server solo se la pagina è ancora quella letta, senza riscrivere i tratti.
-export async function saveText(p, txt) {
-  const c = client();
-  if (c && syncOn() && p.updated_at && await user()) {
-    const { data, error } = await c.from('pages').update({ txt }).eq('id', p.id).eq('updated_at', p.updated_at).select('updated_at');
-    if (error) throw error;
-    if (!data.length) return;
-    await db.update('pages', p.id, cur => cur && !cur.dirty && cur.updated_at === p.updated_at && { ...cur, txt, updated_at: data[0].updated_at });
-  } else await db.update('pages', p.id, cur => cur && (cur.rev || 0) === (p.rev || 0) && { ...cur, txt });
-}
-
-// Logica pura, coperta dai test.
-export function afterPush(cur, pushedRev, row) {
-  if (!cur) return null;
-  const o = { ...cur, updated_at: row.updated_at };
-  if ((cur.rev || 0) === pushedRev) o.dirty = false; // nessuna modifica nel frattempo
-  return o;
-}
-export function takeRemote(cur, row) {
-  return !cur || (!cur.dirty && cur.updated_at !== row.updated_at);
-}
-const strip = ({ dirty, rev, pdfPending, updated_at, owner, ...r }) => r;
-const MAX_FILE = 50 * 1024 * 1024; // limite per file del piano gratuito Supabase
+// ---------- giro di sync ----------
 
 export function schedule(ms = 2500) {
   clearTimeout(timer);
   timer = setTimeout(run, ms);
 }
 
+// Errori che fermano tutto; gli altri riguardano una sola riga o un solo file.
+const fatal = e => e.login || e.status === 507 || e instanceof TypeError || !navigator.onLine;
+const FULL_MS = 10 * 60 * 1000; // ogni tanto l'elenco si rilegge comunque, se un avviso si è perso
+let listedAt = 0, seen = null, filesChecked = false, textWaiting = false;
+
 async function run() {
   if (busy) { again = true; return; }
-  const c = client();
-  if (!c || !syncOn()) return setStatus('off');
+  const d = await drive.status();
+  if (!syncOn()) return setStatus('off');
+  if (d?.kind !== 'microsoft') return setStatus('signedout');
+  if (d.expired) return setStatus('login');
   if (!navigator.onLine) return setStatus('offline');
-  const u = await user();
-  if (!u) return setStatus('signedout');
   busy = true;
   setStatus('syncing');
   try {
-    listen(c, u).catch(console.warn);
-    await purgeUnshared(c, u);
-    await pushFiles(c, u);
-    if (await pushRows(c) && channel?.state === 'joined') channel.send({ type: 'broadcast', event: 'saved', payload: {} });
-    const changed = await pull(c);
-    if (rowError) setStatus('error', 'il cloud ha rifiutato alcune pagine o quaderni, che restano su questo dispositivo: ' + rowError);
-    else if (fileError) setStatus('error', `quaderni aggiornati, ma alcuni file (audio, PDF, allegati) restano solo su questo dispositivo: ${fileError}`);
-    else {
+    if (await db.get('meta', 'syncAccount') !== d.account) await startAccount(d.account);
+    rowError = '';
+    const head = await remote.tag('segno.json'); // cambia ogni volta che un dispositivo salva
+    let changed = [], push = new Set();
+    if (!head || head !== seen || Date.now() - listedAt > FULL_MS || textWaiting) {
+      textWaiting = false;
+      ({ changed, push } = await pull());
+      seen = head;
+      listedAt = Date.now();
+    }
+    if (changed.length) emit('pulled', changed);
+    await pushFiles();
+    if (await pushRows(push)) {
+      const now = await remote.tag('segno.json'), mine = await remote.put('segno.json', asJson({ at: new Date().toISOString() }));
+      if (now === seen) seen = mine; // se intanto ha salvato un altro, al prossimo giro si rilegge
+    }
+    if (rowError) setStatus('error', 'alcune pagine o quaderni restano su questo dispositivo: ' + rowError);
+    else if (fileError) setStatus('error', `quaderni aggiornati, ma non tutti i file (audio, PDF, allegati): ${fileError}`);
+    else if (!again) {
       localStorage.setItem('gn-synced', Date.now());
       setStatus('ok');
     }
-    if (changed.length) emit('pulled', changed);
   } catch (e) {
     console.error(e);
-    setStatus('error', e.message || String(e));
+    if (e.login) setStatus('login');
+    else if (!navigator.onLine) setStatus('offline');
+    else setStatus('error', e.status === 507 ? 'lo spazio di OneDrive è finito' : e.message || String(e));
   } finally {
     busy = false;
     if (again) { again = false; schedule(500); }
   }
 }
 
-// Un file troppo grande resta solo su questo dispositivo: avvisa e non blocca il resto della sync.
-async function upload(c, path, blob, name) {
-  if (blob.size > MAX_FILE) { emit('warn', `"${name}" supera i 50 MB: resta solo su questo dispositivo`); return; }
-  const { error } = await c.storage.from('pdf').upload(path, blob, { contentType: blob.type || 'application/octet-stream' });
-  if (error && !/exists|duplicate/i.test(error.message + error.error)) throw error; // i file non cambiano mai: se c'è già, è lo stesso
+// Primo giro con questo account: niente di quello che c'è qui risulta ancora su OneDrive.
+async function startAccount(account) {
+  for (const { store, row } of await localRows()) if (row.tag) await db.update(store, row.id, cur => cur && { ...cur, tag: undefined });
+  seen = null;
+  filesChecked = false;
+  await db.put('meta', account, 'syncAccount');
 }
 
-// Un file rifiutato (es. spazio cloud finito) non deve fermare quaderni e pagine: resta in coda e si riprova
-// più tardi. L'attesa evita di rispedire centinaia di MB a ogni giro di sync, cioè ogni 15 secondi.
-const RETRY_FILES_MS = 10 * 60 * 1000;
-let filesBlockedUntil = 0, fileError = '';
-
-async function pushFiles(c, u) {
-  if (!filesOn()) { fileError = ''; return; } // restano in coda
-  if (Date.now() < filesBlockedUntil) return;
-  fileError = '';
-  try {
-    await uploadQueued(c, u);
-  } catch (e) {
-    console.error(e);
-    fileError = e.message || String(e);
-    filesBlockedUntil = Date.now() + RETRY_FILES_MS;
-  }
+async function localRows() {
+  const out = [];
+  for (const store of ['pages', 'notebooks']) for (const row of await db.all(store)) out.push({ store, row });
+  return out;
 }
 
-async function uploadQueued(c, u) {
-  for (const nb of (await db.all('notebooks')).filter(n => n.pdfPending && !n.deleted)) {
-    const blob = await db.get('files', nb.id);
-    if (blob) await upload(c, `${nb.owner || u.id}/${nb.id}.pdf`, blob, nb.title);
-    await db.update('notebooks', nb.id, cur => cur && { ...cur, pdfPending: false });
-  }
-  for (const k of (await db.keys('files')).filter(k => String(k).startsWith('up:'))) {
-    const fid = k.slice(3), mark = await db.get('files', k);
-    const n = await db.get('notebooks', mark.nb), blob = await db.get('files', fid);
-    if (n && !n.deleted && blob) await upload(c, `${n.owner || u.id}/${n.id}/${fid}`, blob, mark.name || 'file');
-    await db.del('files', k);
-  }
-}
-
-// Una riga rifiutata (regole, spazio finito) resta in coda e non ferma le altre.
-let rowError = '';
-async function pushRows(c) {
-  let sent = false;
-  rowError = '';
-  for (const store of ['notebooks', 'pages']) {
-    const dirty = (await db.all(store)).filter(r => r.dirty);
-    const chunks = [];
-    for (let i = 0; i < dirty.length; i += 20) chunks.push(dirty.slice(i, i + 20));
-    while (chunks.length) {
-      const chunk = chunks.shift();
-      const { data, error } = await c.from(store).upsert(chunk.map(strip)).select('id,updated_at');
-      if (error && !error.code) throw error; // rete assente
-      if (error && chunk.length > 1) { chunks.unshift(...chunk.map(r => [r])); continue; }
-      if (error) { console.error(error); rowError = error.message; continue; }
-      const rev = new Map(chunk.map(r => [r.id, r.rev || 0]));
-      for (const row of data) await db.update(store, row.id, cur => afterPush(cur, rev.get(row.id), row));
-      sent = true;
+// Più richieste insieme; al primo errore si ferma. Nei giri lunghi dice a che punto è.
+async function each(items, what, fn) {
+  const it = items.values(), many = items.length > 20;
+  let done = 0, stop = false;
+  await Promise.all(Array.from({ length: 5 }, async () => {
+    for (const x of it) {
+      if (stop) return;
+      try { await fn(x); } catch (e) { stop = true; throw e; }
+      if (many && ++done % 10 === 0) setStatus('syncing', `${what} ${done} di ${items.length}`);
     }
+  }));
+}
+
+let rowError = '';
+async function pull() {
+  const list = await remote.list('note'), { read, missing } = plan(await localRows(), list), changed = [];
+  await each(read, 'ricevo', async name => {
+    const store = name[0] === 'q' ? 'notebooks' : 'pages', { tag, url } = list.get(name);
+    let row;
+    try {
+      const blob = await remote.read('note/' + name, url);
+      if (!blob) return;
+      row = JSON.parse(await blob.text());
+      if (fileOf(store, row.id) !== name) throw new Error('contenuto inatteso');
+      row = store === 'notebooks' ? cleanNotebook(row) : cleanPage(row);
+    } catch (e) {
+      if (fatal(e)) throw e;
+      console.error(name, e);
+      rowError = `${name} non leggibile`;
+      return;
+    }
+    let next = null;
+    await db.update(store, row.id, cur => {
+      const act = compare(cur, row);
+      if (act === 'take') return (next = { ...row, tag, dirty: false, ...(cur?.pdfPending && { pdfPending: true }), ...(cur?.owner && { owner: cur.owner }) });
+      if (act === 'push') { missing.add(name); return null; }
+      return { ...cur, tag };
+    });
+    if (next) changed.push({ store, row: next });
+  });
+  return { changed, push: missing };
+}
+
+// Prima le pagine e poi i quaderni: chi legge non trova un quaderno senza le sue pagine.
+async function pushRows(also) {
+  let sent = false;
+  for (const store of ['pages', 'notebooks']) {
+    const rows = (await db.all(store)).filter(r => r.dirty || r.soft || also.has(fileOf(store, r.id)));
+    await each(rows, 'invio', async r => {
+      const at = r.dirty || r.soft || !dateOf(r) ? nextDate(dateOf(r)) : dateOf(r);
+      try {
+        const tag = await remote.put('note/' + fileOf(store, r.id), asJson({ ...strip(r), at }));
+        await db.update(store, r.id, cur => afterPush(cur, r, { at, tag }));
+        sent = true;
+      } catch (e) {
+        if (fatal(e)) throw e;
+        console.error(e);
+        rowError = e.message;
+      }
+    });
   }
   return sent;
 }
 
-async function pull(c) {
-  const last = (await db.get('meta', 'lastPull')) || '';
-  // un minuto di sovrapposizione per non perdere righe salvate a cavallo dell'ultimo pull
-  const since = last ? new Date(Date.parse(last) - 60000).toISOString() : '1970-01-01T00:00:00Z';
-  let max = last;
-  const changed = [];
-  for (const store of ['notebooks', 'pages']) {
-    for (let from = 0; ; from += 500) {
-      const { data, error } = await c.from(store).select('*').gt('updated_at', since).order('updated_at').range(from, from + 499);
-      if (error) throw error;
-      for (const { user_id, ...row } of data) {
-        if (store === 'notebooks') row.owner = user_id;
-        const safe = store === 'notebooks' ? cleanNotebook(row) : cleanPage(row);
-        if (await db.update(store, row.id, cur => takeRemote(cur, row) && safe)) changed.push({ store, row: safe });
-        if (row.updated_at > max) max = row.updated_at;
-      }
-      if (data.length < 500) break;
+// ---------- file: PDF di origine, audio, allegati ----------
+
+// Un file rifiutato non deve fermare quaderni e pagine: resta in coda e si riprova più tardi.
+const RETRY_FILES_MS = 10 * 60 * 1000;
+let filesBlockedUntil = 0, fileError = '';
+
+const filesOf = n => [...(n.pdf ? [['', n.title]] : []), ...(n.files || []).map(f => [f.id, f.name])];
+
+async function pushFiles() {
+  if (!filesOn()) { fileError = ''; return; } // restano in coda
+  if (Date.now() < filesBlockedUntil) return;
+  fileError = '';
+  try {
+    if (!filesChecked) await queueMissing();
+    await uploadQueued();
+  } catch (e) {
+    if (e.login) throw e;
+    console.error(e);
+    fileError = e.status === 507 ? 'lo spazio di OneDrive è finito' : e.message || String(e);
+  }
+  if (fileError) filesBlockedUntil = Date.now() + RETRY_FILES_MS;
+}
+
+// A ogni avvio: in coda i file che su OneDrive non ci sono.
+async function queueMissing() {
+  const there = await remote.list('file');
+  for (const n of (await db.all('notebooks')).filter(x => !x.deleted)) {
+    for (const [key, name] of filesOf(n)) {
+      if (there.has(key || n.id)) continue;
+      if (key) await db.put('files', { nb: n.id, name }, 'up:' + key);
+      else await db.update('notebooks', n.id, cur => cur && { ...cur, pdfPending: true });
     }
   }
-  await db.put('meta', max, 'lastPull');
-  return changed;
+  filesChecked = true;
 }
 
-// Quaderni condivisi con me che il proprietario ha smesso di condividere: spariscono da qui.
-async function purgeUnshared(c, u) {
-  const theirs = (await db.all('notebooks')).filter(n => n.owner && n.owner !== u.id);
-  if (!theirs.length) return;
-  const { data, error } = await c.from('shares').select('nb').eq('user_id', u.id);
-  if (error) throw error;
-  const ok = new Set(data.map(r => r.nb)), gone = theirs.filter(n => !ok.has(n.id));
-  for (const n of gone) await purgeLocal(n);
-  if (gone.length) emit('pulled', gone.map(n => ({ store: 'notebooks', row: { ...n, deleted: true } })));
-}
-
-export async function purgeLocal(n) {
-  for (const p of await db.pagesOf(n.id)) await db.del('pages', p.id);
-  for (const f of n.files || []) await db.del('files', f.id);
-  await db.del('files', n.id);
-  await db.del('notebooks', n.id);
+const FILES_MS = 60000; // poi tocca a quaderni e pagine, e i file rimasti vanno al giro dopo
+async function uploadQueued() {
+  const until = Date.now() + FILES_MS;
+  const nbs = new Map((await db.all('notebooks')).map(n => [n.id, n])), jobs = [];
+  let lost = 0;
+  for (const n of nbs.values()) if (n.pdfPending && !n.deleted) jobs.push({ n, key: '', name: n.title });
+  for (const k of (await db.keys('files')).filter(k => String(k).startsWith('up:'))) {
+    const mark = await db.get('files', k), n = nbs.get(mark.nb);
+    if (!n || n.deleted) await db.del('files', k);
+    else jobs.push({ n, key: k.slice(3), name: mark.name || 'file' });
+  }
+  await each(jobs, 'invio file', async ({ n, key, name }) => {
+    if (Date.now() > until) { again = true; return; }
+    const id = key || n.id;
+    let blob = await db.get('files', id);
+    if (!blob) {
+      blob = await fetchOld(n, key).catch(() => null);
+      if (blob) await db.put('files', blob, id);
+      else if (!await remote.tag('file/' + id)) { lost++; return; } // può averlo un altro dispositivo: resta in coda
+    }
+    try {
+      if (blob) await remote.put('file/' + id, blob);
+      if (key) await db.del('files', 'up:' + key);
+      else await db.update('notebooks', n.id, cur => cur && { ...cur, pdfPending: false });
+    } catch (e) {
+      if (fatal(e)) throw e;
+      fileError = `"${name}": ${e.message}`;
+    }
+  });
+  if (lost) fileError = `${lost === 1 ? '1 file non è' : lost + ' file non sono'} né qui né su OneDrive. Apri GrafiteNote sul dispositivo dove li hai aggiunti`;
 }
 
 // File da caricare alla prossima sync (il file vero è già in 'files' con chiave fid).
 export async function queueUpload(nbId, fid, name) {
   await db.put('files', { nb: nbId, name }, 'up:' + fid);
+  filesBlockedUntil = 0;
   schedule(0);
 }
 
-async function download(path, key) {
-  const c = client(), u = await user();
-  if (!c || !u) return null;
-  const { data, error } = await c.storage.from('pdf').download(path(u));
-  if (error) throw error;
-  await db.put('files', data, key);
-  return data;
+// key: '' = PDF di origine, altrimenti id del file.
+export async function fetchFile(n, key) {
+  const id = key || n.id;
+  const blob = (await connected() && await remote.read('file/' + id).catch(e => { console.warn(e); return null; })) || await fetchOld(n, key);
+  if (!blob) return null;
+  // OneDrive non conserva il tipo del file: serve per audio e anteprime
+  const typed = new Blob([blob], { type: key ? n.files?.find(f => f.id === key)?.mime || blob.type : 'application/pdf' });
+  await db.put('files', typed, id);
+  return typed;
 }
-export const fetchPdf = n => download(u => `${n.owner || u.id}/${n.id}.pdf`, n.id);
-export const fetchFile = (n, fid) => download(u => `${n.owner || u.id}/${n.id}/${fid}`, fid);
 
-export async function syncNow() { clearTimeout(timer); filesBlockedUntil = 0; await run(); }
+export async function syncNow() { clearTimeout(timer); filesBlockedUntil = 0; seen = null; filesChecked = false; await run(); }
 
-// Cosa manca ancora nel cloud.
+// Cosa manca ancora su OneDrive.
 export async function pending() {
   const [nbs, pages, keys] = await Promise.all([db.all('notebooks'), db.all('pages'), db.keys('files')]);
+  const todo = r => r.dirty || (!r.tag && !r.deleted);
   return {
-    notebooks: nbs.filter(n => n.dirty).length, pages: pages.filter(p => p.dirty).length,
+    notebooks: nbs.filter(todo).length, pages: pages.filter(todo).length,
     files: nbs.filter(n => n.pdfPending && !n.deleted).length + keys.filter(k => String(k).startsWith('up:')).length,
   };
 }
-// Spazio usato nel cloud: { notes_mb, notes_max, files_mb, files_max }.
-export async function usage() {
-  if (!navigator.onLine || !await user()) return null;
-  const { data, error } = await client().rpc('my_usage');
-  if (error) throw error;
-  return data[0];
+
+// ---------- continuità tra dispositivi ----------
+
+// Ultimo punto aperto: { nb, page, dev, name, at }.
+export async function setPlace(place) {
+  if (syncOn() && navigator.onLine && await connected()) await remote.put('posto.json', asJson(place));
+}
+export async function getPlace() {
+  if (!syncOn() || !navigator.onLine || !await connected()) return null;
+  const blob = await remote.read('posto.json');
+  return blob && JSON.parse(await blob.text());
 }
 
-export async function shareNotebook(nbId, email) {
-  const { error } = await client().rpc('share_notebook', { nb_id: nbId, target_email: email });
-  if (error) throw error;
-}
-export async function sharesOf(nbId) {
-  const { data, error } = await client().from('shares').select('user_id,email,accepted').eq('nb', nbId).order('created_at');
-  if (error) throw error;
-  return data;
-}
-// Inviti da accettare: [{ nb, title, sender }].
-export async function invites() {
-  if (!navigator.onLine || !await user()) return [];
-  const { data, error } = await client().rpc('my_invites');
-  if (error) throw error;
-  return data;
-}
-export async function acceptInvite(nbId) {
-  const { error } = await client().rpc('accept_invite', { nb_id: nbId });
-  if (error) throw error;
-  schedule(0);
-}
-export async function unshare(nbId, userId) {
-  const { error } = await client().from('shares').delete().eq('nb', nbId).eq('user_id', userId);
-  if (error) throw error;
+// Testo letto dalla scrittura a mano: vale solo se la pagina è ancora quella letta.
+export async function saveText(p, txt) {
+  textWaiting = await db.update('pages', p.id, cur => cur && (cur.rev || 0) === (p.rev || 0) && dateOf(cur) === dateOf(p) && { ...cur, txt, soft: true }) || textWaiting;
 }

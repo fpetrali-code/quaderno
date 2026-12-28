@@ -5,11 +5,11 @@ import { readFileSync } from 'node:fs';
 import {
   outline, svgPath, addPoint, bbox, hitStroke, inPoly, lassoPick, transform, shapePoints, recognizeShape, wrapText, paperMarks, holeMarks, PAPERS, A4, cleanPage, cleanNotebook,
 } from '../js/ink.js';
-import { afterPush, takeRemote } from '../js/sync.js';
+import { afterPush, compare, nextDate, plan } from '../js/merge.js';
 import { exportPdf } from '../js/pdfdoc.js';
 import { readGoodnotes, toItem } from '../js/goodnotes.js';
 import { zip, packNotebook, unpackNotebook } from '../js/archive.js';
-import { folderNames, checkFolderName, SHARED, MAX_NAME } from '../js/folders.js';
+import { folderNames, checkFolderName, MAX_NAME } from '../js/folders.js';
 
 const stroke = (pts, extra = {}) => ({ i: 'a', t: 'pen', c: '#1f2937', w: 2, p: pts.flatMap(([x, y]) => [x, y, 0.5]), ...extra });
 
@@ -109,18 +109,33 @@ test('carte e modelli: tutti i segni dentro la pagina, in verticale e in orizzon
   assert.deepEqual(paperMarks('cornell', ...A4).T.map(x => x[2]), ['Titolo e data', 'Parole chiave e domande', 'Appunti', 'Riassunto']);
 });
 
-test('sync: dopo il push resta dirty se la pagina è cambiata nel frattempo', () => {
-  const row = { id: 'p', updated_at: 'T2' };
-  assert.equal(afterPush({ id: 'p', rev: 3, dirty: true }, 3, row).dirty, false);
-  assert.equal(afterPush({ id: 'p', rev: 4, dirty: true }, 3, row).dirty, true);
-  assert.equal(afterPush(undefined, 3, row), null);
+test('sync: dopo il push resta da inviare se la pagina è cambiata nel frattempo', () => {
+  const sent = { at: 'T2', tag: 'c2' }, p = { id: 'p', rev: 3, dirty: true };
+  assert.deepEqual(afterPush(p, p, sent), { id: 'p', rev: 3, dirty: false, ...sent });
+  assert.equal(afterPush({ ...p, rev: 4 }, p, sent).dirty, true);
+  assert.equal(afterPush({ ...p, txt: 'letto', soft: true }, p, sent).dirty, true); // testo riconosciuto durante l'invio
+  assert.equal(afterPush(undefined, p, sent), null);
 });
 
-test('sync: il remoto non sovrascrive modifiche locali non ancora inviate', () => {
-  assert.ok(takeRemote(undefined, { updated_at: 'T1' }));
-  assert.ok(!takeRemote({ dirty: true, updated_at: 'T0' }, { updated_at: 'T1' }));
-  assert.ok(!takeRemote({ dirty: false, updated_at: 'T1' }, { updated_at: 'T1' }));
-  assert.ok(takeRemote({ dirty: false, updated_at: 'T0' }, { updated_at: 'T1' }));
+test('sync: il remoto non sovrascrive modifiche locali non inviate né versioni più recenti', () => {
+  assert.equal(compare(undefined, { at: 'T1' }), 'take');
+  assert.equal(compare({ dirty: true, at: 'T0' }, { at: 'T1' }), 'push');
+  assert.equal(compare({ at: 'T0' }, { at: 'T1' }), 'take');
+  assert.equal(compare({ at: 'T2' }, { at: 'T1' }), 'push'); // qui c'è una copia più nuova: si rimanda, non si perde
+  assert.equal(compare({ updated_at: 'T1' }, { at: 'T1' }), 'same'); // riga arrivata a suo tempo da Supabase
+});
+
+test('sync: la data cresce sempre, anche con l\'orologio indietro', () => {
+  assert.ok(nextDate('2030-01-01T00:00:00.000Z', Date.parse('2026-01-01')) > '2030-01-01T00:00:00.000Z');
+  assert.equal(nextDate('', 0), '1970-01-01T00:00:00.001Z');
+});
+
+test('sync: legge solo i file cambiati e rimanda le righe che su OneDrive mancano', () => {
+  const rows = [{ store: 'pages', row: { id: 'a', tag: '1' } }, { store: 'pages', row: { id: 'b', tag: '1' } }, { store: 'notebooks', row: { id: 'n' } }];
+  const list = new Map([['p-a.json', { tag: '1' }], ['p-b.json', { tag: '2' }], ['p-c.json', { tag: '1' }], ['desktop.ini', { tag: '1' }]]);
+  const { read, missing } = plan(rows, list);
+  assert.deepEqual(read, ['p-b.json', 'p-c.json']);
+  assert.deepEqual([...missing], ['q-n.json']);
 });
 
 test('export: PDF con carta, inchiostro, evidenziatore, testo, foto e pagina PDF originale', async () => {
@@ -264,16 +279,15 @@ test('goodnotes: ordine delle pagine, pagine e tratti eliminati, tratto, forma, 
   await assert.rejects(readGoodnotes(new Map()), /non è un quaderno/);
 });
 
-test('cartelle: elenco senza doppioni, comprese le vuote, con i condivisi in fondo', () => {
-  assert.deepEqual(folderNames(['Lavoro', '', SHARED, 'Lavoro'], ['Vuota', 'Lavoro', 'Casa']), ['Casa', 'Lavoro', 'Vuota', SHARED]);
+test('cartelle: elenco senza doppioni, comprese le vuote', () => {
+  assert.deepEqual(folderNames(['Lavoro', '', 'Lavoro'], ['Vuota', 'Lavoro', 'Casa']), ['Casa', 'Lavoro', 'Vuota']);
 });
 
-test('cartelle: il nome è ripulito e non può essere vuoto, troppo lungo, riservato o doppio', () => {
+test('cartelle: il nome è ripulito e non può essere vuoto, troppo lungo o doppio', () => {
   assert.equal(checkFolderName('  Casa ', ['Lavoro']), 'Casa');
   assert.equal(checkFolderName('lavoro', ['Lavoro'], 'Lavoro'), 'lavoro'); // rinomina: cambiano solo le maiuscole
   assert.throws(() => checkFolderName('  ', []), /Scrivi un nome/);
   assert.throws(() => checkFolderName('x'.repeat(MAX_NAME + 1), []), /al massimo/);
-  assert.throws(() => checkFolderName(SHARED.toUpperCase(), []), /riservato/);
   assert.throws(() => checkFolderName('LAVORO', ['Lavoro']), /Esiste già/);
 });
 
