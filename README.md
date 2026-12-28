@@ -73,6 +73,8 @@ Costi: zero. Il codice gira su un hosting statico gratuito (GitHub Pages o Cloud
 
 Con il piano gratuito di GitHub il repository deve essere pubblico: si vede il codice, non le note, che stanno su Supabase. In alternativa Cloudflare Pages (Workers & Pages > Create > Pages > Upload assets) accetta la cartella trascinata e non richiede un repository.
 
+Il sito si pubblica anche su Plesk (`grafitenote.golduck.it`): l'estensione Git del dominio segue `main` in modalità automatica e un webhook di GitHub la avvisa a ogni push. Se un aggiornamento non arriva: Settings > Webhooks > Recent Deliveries su GitHub, oppure "Estrai ora" nella pagina Git di Plesk. `.htaccess` contiene i tipi di file che servono ad Apache.
+
 ### 3. Installa sui dispositivi
 
 - **iPad**: apri l'indirizzo in Safari, tocca Condividi > **Aggiungi alla schermata Home**. Apri Quaderno dall'icona, tocca **Accedi**, poi **Registrati** la prima volta.

@@ -1,0 +1,7 @@
+# Per Apache su Plesk: senza il tipo giusto il browser non esegue i moduli .mjs (PDF e tratti).
+AddType text/javascript .js .mjs
+AddType application/manifest+json .webmanifest
+# Dopo un deploy i file nuovi non devono mescolarsi con quelli vecchi rimasti nella cache del browser.
+<IfModule mod_headers.c>
+  Header set Cache-Control "no-cache"
+</IfModule>
