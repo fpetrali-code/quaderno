@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import {
   outline, svgPath, addPoint, bbox, hitStroke, inPoly, lassoPick, transform, shapePoints, recognizeShape, wrapText, paperMarks, holeMarks, PAPERS, A4, cleanPage, cleanNotebook,
 } from '../js/ink.js';
-import { afterPush, takeRemote } from '../js/sync.js';
+import { afterPush, takeRemote, readyToSend, pagesWithNotebook } from '../js/sync.js';
 import { exportPdf } from '../js/pdfdoc.js';
 import { readGoodnotes, toItem } from '../js/goodnotes.js';
 import { zip, packNotebook, unpackNotebook } from '../js/archive.js';
@@ -121,6 +121,18 @@ test('sync: il remoto non sovrascrive modifiche locali non ancora inviate', () =
   assert.ok(!takeRemote({ dirty: true, updated_at: 'T0' }, { updated_at: 'T1' }));
   assert.ok(!takeRemote({ dirty: false, updated_at: 'T1' }, { updated_at: 'T1' }));
   assert.ok(takeRemote({ dirty: false, updated_at: 'T0' }, { updated_at: 'T1' }));
+});
+
+test('una riga rifiutata dal cloud aspetta, ma riparte se la modifichi', () => {
+  const row = { id: 'a', dirty: true, rev: 2 }, rejected = new Map([['a', { rev: 2, until: 100 }]]);
+  assert.deepEqual(readyToSend([row, { id: 'b', dirty: true }, { id: 'c', dirty: false }], rejected, 50).map(r => r.id), ['b']);
+  assert.equal(readyToSend([row], rejected, 100).length, 1);
+  assert.equal(readyToSend([{ ...row, rev: 3 }], rejected, 50).length, 1);
+});
+
+test('le pagine aspettano che il loro quaderno sia nel cloud', () => {
+  const notebooks = [{ id: 'nuovo', dirty: true }, { id: 'noto', dirty: true, updated_at: 'T1' }];
+  assert.deepEqual(pagesWithNotebook([{ id: 1, nb: 'nuovo' }, { id: 2, nb: 'noto' }, { id: 3, nb: 'altro' }], notebooks).map(p => p.id), [2, 3]);
 });
 
 test('export: PDF con carta, inchiostro, evidenziatore, testo, foto e pagina PDF originale', async () => {

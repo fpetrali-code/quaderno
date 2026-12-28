@@ -23,10 +23,13 @@ do $$
 declare
   a uuid := '00000000-0000-4000-8000-00000000000a'; b uuid := '00000000-0000-4000-8000-00000000000b'; c uuid := '00000000-0000-4000-8000-00000000000c';
   na uuid := '00000000-0000-4000-8000-0000000000a1'; nb1 uuid := '00000000-0000-4000-8000-0000000000b1'; pa uuid := '00000000-0000-4000-8000-0000000000a2'; pb uuid := '00000000-0000-4000-8000-0000000000b2';
-  grande jsonb;
+  grande jsonb; salvato uuid;
 begin
   perform pg_temp.sono(a);
-  insert into notebooks (id, title, folder, pages) values (na, 'Fisica', 'Scuola', jsonb_build_array(pa));
+  -- come fa l'app: inserisce o aggiorna, e rilegge la riga
+  insert into notebooks (id, title, folder, pages) values (na, 'Fisica', 'Scuola', jsonb_build_array(pa))
+    on conflict (id) do update set title = excluded.title returning id into salvato;
+  perform pg_temp.verifica(salvato = na, 'quaderno nuovo salvato e riletto');
   insert into pages (id, nb, w, h, items) values (pa, na, 595, 842, '[{"t":"text","v":"ciao"}]');
   insert into storage.objects (bucket_id, name) values ('pdf', a || '/' || na || '.pdf');
   perform share_notebook(na, 'bruno@prova.test');
@@ -52,6 +55,7 @@ begin
   perform pg_temp.verifica(pg_temp.negato(format('insert into storage.objects (bucket_id, name) values (''pdf'', %L)', a || '/' || nb1 || '/x')), 'file nello spazio di un altro');
   perform pg_temp.verifica(pg_temp.negato(format('select share_notebook(%L, ''carlo@prova.test'')', na)), 'ri-condivisione');
 
+  perform pg_temp.verifica(pg_temp.negato(format('insert into notebooks (id, user_id, title) values (%L, %L, ''x'') returning id', gen_random_uuid(), a)), 'quaderno creato a nome di un altro');
   perform pg_temp.verifica(pg_temp.negato(format('insert into notebooks (id, pages) values (%L, ''null'')', gen_random_uuid())), 'quaderno malformato');
   perform pg_temp.verifica(pg_temp.negato(format('insert into pages (id, nb, w, h, pc) values (%L, %L, 1, 1, ''"><img>'')', gen_random_uuid(), nb1)), 'colore malformato');
   perform pg_temp.verifica(pg_temp.negato('select * from quotas'), 'quote leggibili');
