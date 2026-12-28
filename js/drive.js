@@ -205,7 +205,7 @@ export const remote = {
   // Contenuto di una cartella: nome -> { tag, url }. Il tag (cTag) cambia quando cambia il contenuto.
   async list(dir) {
     const out = new Map();
-    let url = `${inSync(dir)}:/children?$top=1000&$select=id,name,cTag,${URL_KEY}`;
+    let url = `${inSync(dir)}:/children?$top=1000&$select=id,name,cTag,content.downloadUrl`;
     while (url) {
       const r = await orNull(json(url));
       if (!r) break; // cartella non ancora creata
